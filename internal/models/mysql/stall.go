@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"database/sql"
+	"math"
 	"strconv"
 	"strings"
 
@@ -93,6 +94,8 @@ func calculateStall(item *response.Stall, _ float64) {
 		}
 		jia, yi = own*0.9, own*0.1
 	}
+	// 抽成先按分取整，再参与交付计算，保证与展示金额一致。
+	own = math.Round(own*100) / 100
 	item.NetTurnover = Decimal(net)
 	// 所有档口的成本都要进入余额计算；自营档口还会继续扣除房租和固定扣减。
 	item.CostDeductedTurnover = Decimal(availableAfterCost)
@@ -116,6 +119,10 @@ func calculateStall(item *response.Stall, _ float64) {
 	// 每日鲜果按约定只以学校卡机与档口可分成利润结算，汇来米不进入交付金额。
 	if item.StallNo == "S01" || item.Name == "每日鲜果" {
 		remaining = card - own
+	}
+	// 汉堡从2026年10月起排除汇来米，保留原有成本和抽成扣减。
+	if (item.StallNo == "S08" || item.Name == "豪乐士汉堡") && item.Month >= "2026-10" {
+		remaining -= huilaimi
 	}
 	// 广告和工装由档口自行承担，优惠券可抵扣应交金额；三项不进入档口可分成利润。
 	remaining = remaining - stallNumber(item.AdvertisingAmount) - stallNumber(item.UniformAmount) + stallNumber(item.CouponAmount)

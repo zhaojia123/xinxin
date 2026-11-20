@@ -263,6 +263,16 @@ func (s *Store) PostMonthlyOperatingExpenseLedger(ctx context.Context, actor uin
 		return apperror.Wrap(err, "写入汇来米营业收入台账失败")
 	}
 	// 每日鲜果的汇来米不参与实际需交付档口金额，需以独立支出完整结算。
+	// 汉堡从2026年10月起同样将汇来米作为独立交付支出。
+	if input.Month >= "2026-10" {
+		var burgerHuilaimi float64
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(t.huilaimi_amount),0) FROM stall_turnovers t JOIN stall_accounts s ON s.id=t.stall_id WHERE t.turnover_month=? AND t.active=1 AND s.active=1 AND (s.stall_no='S08' OR s.name='豪乐士汉堡')`, input.Month+"-01").Scan(&burgerHuilaimi); err != nil {
+			return apperror.Wrap(err, "统计汉堡汇来米失败")
+		}
+		if _, err := post("expense", "汉堡汇来米交付", "汉堡汇来米交付", burgerHuilaimi); err != nil {
+			return apperror.Wrap(err, "写入汉堡汇来米交付失败")
+		}
+	}
 	dailyFreshFruitHuilaimiID, err := post("expense", "每日鲜果汇来米交付", "每日鲜果汇来米交付", dailyFreshFruitHuilaimi)
 	if err != nil {
 		return apperror.Wrap(err, "写入每日鲜果汇来米交付台账失败")
@@ -341,7 +351,7 @@ func (s *Store) RevokeMonthlyOperatingExpenseLedger(ctx context.Context, actor u
 		}
 	}
 	// 档口成本和档口交付支出没有单独存入月度表，通过自动流水标识反查，兼容旧名称。
-	costRows, err := tx.QueryContext(ctx, `SELECT l.id FROM ledger_entries l WHERE l.occurred_on>=? AND l.occurred_on<DATE_ADD(?,INTERVAL 1 MONTH) AND l.summary IN (?,?,?,?) AND l.remark='档口月度核算自动入账' FOR UPDATE`, month+"-01", month+"-01", month+"全部档口成本", month+"实际需交付档口金额", month+"每日鲜果汇来米交付", month+"非自营档口未分配余额")
+	costRows, err := tx.QueryContext(ctx, `SELECT l.id FROM ledger_entries l WHERE l.occurred_on>=? AND l.occurred_on<DATE_ADD(?,INTERVAL 1 MONTH) AND l.summary IN (?,?,?,?,?) AND l.remark='档口月度核算自动入账' FOR UPDATE`, month+"-01", month+"-01", month+"全部档口成本", month+"实际需交付档口金额", month+"每日鲜果汇来米交付", month+"非自营档口未分配余额", month+"汉堡汇来米交付")
 	if err != nil {
 		return apperror.Wrap(err, "读取月度核算档口成本流水失败")
 	}

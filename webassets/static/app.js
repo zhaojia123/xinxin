@@ -1424,6 +1424,18 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     const inlineTurnoverHTML = value => `<strong>¥${value || "0.00"}</strong><small>点击修改</small>`;
     const updateCalculatedRow = (row, item) => {
+	  // 保存档口数据后同步服务端汇总，避免盈亏和合计停留在修改前。
+	  const refreshSummary = async () => {
+	    const response = await fetch(window.location.href, {cache: "no-store"});
+	    if (!response.ok) throw new Error("核算汇总刷新失败，请刷新页面");
+	    const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+	    [".monthly-expense-metrics", "[data-stall-monthly-expenses] > .table-header", ".stall-table-v2 tfoot"].forEach(selector => {
+	      const current = document.querySelector(selector);
+	      const updated = doc.querySelector(selector);
+	      if (current && updated) current.replaceWith(updated);
+	    });
+	  };
+	  refreshSummary().catch(error => showMessage(error.message));
       // 大众快餐与自选餐使用跨行合计，保存后刷新以保证两档合计同步。
       if (row.dataset.stallNo === "S05" || row.dataset.stallNo === "S06") { window.location.reload(); return; }
       const money = value => `¥${value || "0.00"}`;
@@ -1438,7 +1450,8 @@ document.addEventListener("DOMContentLoaded", () => {
         cells[index].innerHTML = inlineTurnoverHTML(item[field]);
       });
       cells[11].textContent = money(item.remaining);
-      const turnoverButton = cells[12].querySelector("[data-turnover-edit]");
+      cells[12].innerHTML = `<strong>${money(item.allocation_mode === "profit_share" ? item.remaining : item.own_commission)}</strong>`;
+      const turnoverButton = cells[13].querySelector("[data-turnover-edit]");
       if (turnoverButton) {
         turnoverButton.dataset.turnoverId = item.turnover_id || "";
         turnoverButton.dataset.month = item.month || "";
