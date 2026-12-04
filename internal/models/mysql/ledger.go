@@ -28,7 +28,7 @@ func (s *Store) LedgerRangeFiltered(ctx context.Context, start, end string, cate
 		return nil, err
 	}
 	// 台账流水、列表合计和结存采用同一口径，康莱德抽点作为实际支出一并纳入。
-	query := `SELECT l.id,DATE_FORMAT(l.occurred_on,'%Y-%m-%d'),COALESCE(d.name,''),l.summary,l.counterparty,DATE_FORMAT(l.occurred_on,'%c月'),a.name,COALESCE(c.name,''),l.direction,l.amount,a.opening_balance+COALESCE((SELECT SUM(CASE WHEN x.direction='income' THEN x.amount ELSE -x.amount END) FROM ledger_entries x WHERE x.account_id=l.account_id AND x.active=1 AND (x.occurred_on<l.occurred_on OR (x.occurred_on=l.occurred_on AND x.id<=l.id))),0),l.voucher_no,COALESCE(pb.id,COALESCE((SELECT pi.payroll_batch_id FROM payroll_items pi WHERE pi.ledger_entry_id=l.id LIMIT 1),0)),COALESCE((SELECT pse.payroll_type FROM payroll_settlement_entries pse WHERE pse.ledger_entry_id=l.id LIMIT 1),'') FROM ledger_entries l JOIN ledger_accounts a ON a.id=l.account_id LEFT JOIN departments d ON d.id=l.department_id LEFT JOIN ledger_categories c ON c.id=l.category_id LEFT JOIN payroll_batches pb ON pb.ledger_entry_id=l.id WHERE l.active=1 AND l.occurred_on>=? AND l.occurred_on<DATE_ADD(?,INTERVAL 1 DAY)`
+	query := `SELECT l.id,DATE_FORMAT(l.occurred_on,'%Y-%m-%d'),COALESCE(d.name,''),l.summary,l.counterparty,DATE_FORMAT(l.occurred_on,'%c月'),a.name,COALESCE(c.name,''),l.direction,l.amount,0,COALESCE(l.remark,''),l.voucher_no,COALESCE(pb.id,COALESCE((SELECT pi.payroll_batch_id FROM payroll_items pi WHERE pi.ledger_entry_id=l.id LIMIT 1),0)),COALESCE((SELECT pse.payroll_type FROM payroll_settlement_entries pse WHERE pse.ledger_entry_id=l.id LIMIT 1),'') FROM ledger_entries l JOIN ledger_accounts a ON a.id=l.account_id LEFT JOIN departments d ON d.id=l.department_id LEFT JOIN ledger_categories c ON c.id=l.category_id LEFT JOIN payroll_batches pb ON pb.ledger_entry_id=l.id WHERE l.active=1 AND l.occurred_on>=? AND l.occurred_on<DATE_ADD(?,INTERVAL 1 DAY)`
 	args := []any{start, end}
 	if categoryID != 0 {
 		query += ` AND l.category_id=?`
@@ -42,11 +42,12 @@ func (s *Store) LedgerRangeFiltered(ctx context.Context, start, end string, cate
 	}
 	defer rows.Close()
 	result := make([]response.LedgerRecord, 0)
+	var periodBalance float64
 	for rows.Next() {
 		var v response.LedgerRecord
 		var direction string
 		var amount, balance float64
-		if err := rows.Scan(&v.ID, &v.Date, &v.Department, &v.Summary, &v.Counterparty, &v.Month, &v.Account, &v.Category, &direction, &amount, &balance, &v.VoucherNo, &v.PayrollBatchID, &v.PayrollType); err != nil {
+		if err := rows.Scan(&v.ID, &v.Date, &v.Department, &v.Summary, &v.Counterparty, &v.Month, &v.Account, &v.Category, &direction, &amount, &balance, &v.Remark, &v.VoucherNo, &v.PayrollBatchID, &v.PayrollType); err != nil {
 			return nil, apperror.Wrap(err, "读取台账流水失败")
 		}
 		// 兼容已确认入账的旧摘要，展示口径与新入账保持一致。
@@ -57,7 +58,13 @@ func (s *Store) LedgerRangeFiltered(ctx context.Context, start, end string, cate
 		} else {
 			v.Income, v.Expense = "—", Money(amount)
 		}
-		v.Balance = Money(balance)
+		// 列表结存与导出一致：从零累计筛选范围内的流水，按显示顺序计算。
+		if direction == "income" {
+			periodBalance += amount
+		} else {
+			periodBalance -= amount
+		}
+		v.Balance = Money(periodBalance)
 		result = append(result, v)
 	}
 	if err := rows.Err(); err != nil {

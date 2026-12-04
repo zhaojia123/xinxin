@@ -84,9 +84,12 @@ func (h *Handler) AdminDataExport(tokens *token.Manager, kind string) http.Handl
 				fail(w, err, "台账导出失败")
 				return
 			}
-			filename, title, sheet, headers, widths = "台账流水.xlsx", "台账流水", "台账流水", []string{"序号", "日期", "部门", "摘要", "对方单位/账户", "分类", "账户", "流入", "流出", "结存"}, []int{48, 95, 100, 180, 150, 100, 100, 90, 90, 90}
-			for i, item := range items {
-				records = append(records, []exportCell{exportInteger(itoa(i + 1)), exportText(item.Date), exportText(item.Department), exportText(item.Summary), exportText(item.Counterparty), exportText(item.Category), exportText(item.Account), exportNumber(item.Income), exportNumber(item.Expense), exportNumber(item.Balance)})
+			filename, title, sheet, headers, widths = "台账流水.xlsx", "台账流水", "台账流水", []string{"序号", "日期", "部门", "摘要", "对方单位/账户", "分类", "账户", "流入", "流出", "结存", "备注"}, []int{48, 95, 100, 180, 150, 100, 100, 90, 90, 90, 300}
+			// 导出结存只累计当前筛选区间，按展示顺序计算，不带入历史余额。
+			var periodBalance float64
+			for _, item := range items {
+				periodBalance += exportAmount(item.Income) - exportAmount(item.Expense)
+				records = append(records, []exportCell{exportInteger(itoa(len(records) + 1)), exportText(item.Date), exportText(item.Department), exportText(item.Summary), exportText(item.Counterparty), exportText(item.Category), exportText(item.Account), exportNumber(item.Income), exportNumber(item.Expense), exportNumber(mysql.Decimal(periodBalance)), exportText(item.Remark)})
 			}
 			if !ledgerAllHistory(start, end) {
 				month := mysql.NormalizeMonth(start[:7])

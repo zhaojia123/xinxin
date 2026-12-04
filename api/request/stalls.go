@@ -175,15 +175,18 @@ func (v *StallMonthlyRuleInput) Validate() error {
 
 // StallMonthlyExpenseInput 保存指定月份的经营支出；人工成本始终从工资明细实发金额汇总。
 type StallMonthlyExpenseInput struct {
-	Month                 string `json:"month"`
-	WaterAmount           string `json:"water_amount"`
-	ElectricityAmount     string `json:"electricity_amount"`
-	SocialInsuranceAmount string `json:"social_insurance_amount"`
-	DisinfectionAmount    string `json:"disinfection_amount"`
-	PrivatePurchaseAmount string `json:"private_purchase_amount"`
-	SchoolActivityAmount  string `json:"school_activity_amount"`
-	InsuranceAmount       string `json:"insurance_amount"`
-	SchoolFineAmount      string `json:"school_fine_amount"`
+	Month                   string `json:"month"`
+	WaterAmount             string `json:"water_amount"`
+	ElectricityAmount       string `json:"electricity_amount"`
+	SocialInsuranceAmount   string `json:"social_insurance_amount"`
+	DisinfectionAmount      string `json:"disinfection_amount"`
+	PrivatePurchaseAmount   string `json:"private_purchase_amount"`
+	SchoolActivityAmount    string `json:"school_activity_amount"`
+	SchoolFinanceMealAmount string `json:"school_finance_meal_amount"`
+	SpecialReceiptAmount    string `json:"special_receipt_amount"`
+	SpecialReceiptRemark    string `json:"special_receipt_remark"`
+	InsuranceAmount         string `json:"insurance_amount"`
+	SchoolFineAmount        string `json:"school_fine_amount"`
 }
 
 // StallMonthlyExpenseLedgerInput 确认月度核算产生的水电、康莱德及营业收支流水。
@@ -556,6 +559,16 @@ func (v *StallSettingsInput) Validate() error {
 }
 
 func (v *StallMonthlyExpenseInput) Validate() error {
+	v.SpecialReceiptRemark = strings.TrimSpace(v.SpecialReceiptRemark)
+	if len([]rune(v.SpecialReceiptRemark)) > 400 {
+		return fmt.Errorf("特殊回款备注不能超过400字")
+	}
+	if err := validateDecimal(v.SpecialReceiptAmount, "特殊回款", 1000000000); err != nil {
+		return err
+	}
+	if err := validateDecimal(v.SchoolFinanceMealAmount, "学校财务订餐", 1000000000); err != nil {
+		return err
+	}
 	for _, item := range []struct{ value, label string }{{v.InsuranceAmount, "保险"}, {v.SchoolFineAmount, "学校罚款"}} {
 		if err := validateDecimal(item.value, item.label, 1000000000); err != nil {
 			return err

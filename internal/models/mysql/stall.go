@@ -89,6 +89,10 @@ func calculateStall(item *response.Stall, _ float64) {
 	canManualOwnCommission := item.AllocationMode == "custom" && !hasStallAutomaticCommissionRule(item)
 	if canManualOwnCommission {
 		own = net
+		// 汉堡十月起未设置抽成规则时不抽成。
+		if (item.StallNo == "S08" || item.Name == "豪乐士汉堡") && item.Month >= "2026-10" {
+			own = 0
+		}
 		if item.ManualOwnCommissionSet {
 			own = stallNumber(item.ManualOwnCommission)
 		}
@@ -138,7 +142,8 @@ func ApplyMonthlyOperatingExpense(summary *response.StallSummary, expense respon
 	commissionBeforeExpense := stallNumber(summary.SelfOperatedPayableAmount) + stallNumber(summary.OtherStallCommission)
 	// 广告、工装与非自营米油按约定作为正值加入盈亏；经营支出和康莱德抽点统一扣除。
 	extraOperatingCost := stallNumber(summary.TotalAdvertisingAmount) + stallNumber(summary.TotalUniformAmount)
-	result := commissionBeforeExpense - operating + extraOperatingCost + stallNumber(summary.OtherStallRiceOilCost) + stallNumber(expense.SchoolActivityAmount)
+	// 优惠券已增加档口交付金额，需从抽成口径的利润中扣除一次。
+	result := commissionBeforeExpense - operating + extraOperatingCost + stallNumber(summary.OtherStallRiceOilCost) + stallNumber(expense.SchoolActivityAmount) + stallNumber(expense.SchoolFinanceMealAmount) + stallNumber(expense.SpecialReceiptAmount) - stallNumber(summary.TotalCouponAmount)
 	summary.OperatingExpense = Decimal(operating)
 	summary.CommissionBeforeOperatingExpense = Decimal(commissionBeforeExpense)
 	summary.BalanceBeforeExpenses = Decimal(commissionBeforeExpense)
@@ -161,7 +166,7 @@ func scanStall(row interface{ Scan(...any) error }) (response.Stall, error) {
 	var mode sql.NullString
 	var rent, fixed, defaultGuaranteed, jiaRate, yiRate, guaranteedRate, baseRate, baseFactor, totalRate sql.NullFloat64
 	var card, huilaimi, ingredientCost, riceOilCost, advertisingAmount, uniformAmount, couponAmount, guaranteedAmount, manualOwnCommission sql.NullFloat64
-	if err := row.Scan(&item.ID, &item.StallNo, &item.Name, &item.ResponsibleName, &item.ResponsibleMobile, &rent, &fixed, &defaultGuaranteed, &mode, &jiaRate, &yiRate, &guaranteedRate, &baseRate, &baseFactor, &totalRate, &item.Remark, &turnoverID, &month, &card, &huilaimi, &ingredientCost, &riceOilCost, &advertisingAmount, &uniformAmount, &couponAmount, &guaranteedAmount, &manualOwnCommission); err != nil {
+	if err := row.Scan(&item.ID, &item.StallNo, &item.Name, &item.PreviousName, &item.ResponsibleName, &item.ResponsibleMobile, &rent, &fixed, &defaultGuaranteed, &mode, &jiaRate, &yiRate, &guaranteedRate, &baseRate, &baseFactor, &totalRate, &item.Remark, &turnoverID, &month, &card, &huilaimi, &ingredientCost, &riceOilCost, &advertisingAmount, &uniformAmount, &couponAmount, &guaranteedAmount, &manualOwnCommission); err != nil {
 		return response.Stall{}, err
 	}
 	item.MonthlyRent = Decimal(rent.Float64)
@@ -203,16 +208,16 @@ func scanStall(row interface{ Scan(...any) error }) (response.Stall, error) {
 }
 
 func stallSelect() string {
-	return `SELECT s.id,s.stall_no,s.name,s.responsible_name,s.responsible_mobile,s.monthly_rent,s.fixed_commission_amount,s.default_guaranteed_amount,
+	return `SELECT s.id,s.stall_no,s.name,s.previous_name,s.responsible_name,s.responsible_mobile,s.monthly_rent,s.fixed_commission_amount,s.default_guaranteed_amount,
  s.allocation_mode,s.profit_jia_rate,s.profit_yi_rate,s.guaranteed_rate,s.base_amount_rate,s.base_amount_factor,s.total_amount_rate,s.remark,
 	 t.id,DATE_FORMAT(t.turnover_month,'%Y-%m'),COALESCE(t.card_amount,0),COALESCE(t.huilaimi_amount,0),COALESCE((SELECT SUM(c.amount) FROM stall_cost_entries c WHERE c.stall_id=s.id AND c.cost_month=t.turnover_month AND c.active=1),0),COALESCE((SELECT SUM(c.rice_oil_amount) FROM stall_cost_entries c WHERE c.stall_id=s.id AND c.cost_month=t.turnover_month AND c.active=1),0),0,0,0,COALESCE(t.guaranteed_amount,0),t.manual_own_commission`
 }
 
 func stallMonthlySelect() string {
-	return `SELECT s.id,s.stall_no,s.name,s.responsible_name,s.responsible_mobile,
-	 COALESCE(r.monthly_rent,s.monthly_rent),COALESCE(r.fixed_commission_amount,s.fixed_commission_amount),COALESCE(r.default_guaranteed_amount,s.default_guaranteed_amount),
+	return `SELECT s.id,s.stall_no,s.name,s.previous_name,s.responsible_name,s.responsible_mobile,
+	 CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND t.turnover_month>='2026-10-01' THEN 0 ELSE COALESCE(r.monthly_rent,s.monthly_rent) END,CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND t.turnover_month>='2026-10-01' THEN 0 ELSE COALESCE(r.fixed_commission_amount,s.fixed_commission_amount) END,COALESCE(r.default_guaranteed_amount,s.default_guaranteed_amount),
  COALESCE(r.allocation_mode,s.allocation_mode),COALESCE(r.profit_jia_rate,s.profit_jia_rate),COALESCE(r.profit_yi_rate,s.profit_yi_rate),
-	COALESCE(r.guaranteed_rate,s.guaranteed_rate),COALESCE(r.base_amount_rate,s.base_amount_rate),COALESCE(r.base_amount_factor,s.base_amount_factor),COALESCE(r.total_amount_rate,s.total_amount_rate),COALESCE(r.remark,s.remark),
+	CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND t.turnover_month>='2026-10-01' THEN 0 ELSE COALESCE(r.guaranteed_rate,s.guaranteed_rate) END,CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND t.turnover_month>='2026-10-01' THEN 0 ELSE COALESCE(r.base_amount_rate,s.base_amount_rate) END,CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND t.turnover_month>='2026-10-01' THEN 0 ELSE COALESCE(r.base_amount_factor,s.base_amount_factor) END,CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND t.turnover_month>='2026-10-01' THEN 0 ELSE COALESCE(r.total_amount_rate,s.total_amount_rate) END,COALESCE(r.remark,s.remark),
 	 t.id,DATE_FORMAT(t.turnover_month,'%Y-%m'),COALESCE(t.card_amount,0),COALESCE(t.huilaimi_amount,0),COALESCE((SELECT SUM(c.amount) FROM stall_cost_entries c WHERE c.stall_id=s.id AND c.cost_month=t.turnover_month AND c.active=1),0),COALESCE((SELECT SUM(c.rice_oil_amount) FROM stall_cost_entries c WHERE c.stall_id=s.id AND c.cost_month=t.turnover_month AND c.active=1),0),COALESCE(e.advertising_amount,0),COALESCE(e.uniform_amount,0),COALESCE(e.coupon_amount,0),COALESCE(t.guaranteed_amount,0),t.manual_own_commission`
 }
 
@@ -355,6 +360,7 @@ func (s *Store) StallsWithTurnover(ctx context.Context, month, keyword string) (
 		summary.TotalTurnover = Decimal(stallNumber(summary.TotalTurnover) + stallNumber(item.TotalTurnover))
 		// 广告和工装费用按档口月度记录汇总，只参与本月盈亏，不改变档口可分成利润。
 		summary.TotalAdvertisingAmount = Decimal(stallNumber(summary.TotalAdvertisingAmount) + stallNumber(item.AdvertisingAmount))
+		summary.TotalCouponAmount = Decimal(stallNumber(summary.TotalCouponAmount) + stallNumber(item.CouponAmount))
 		summary.TotalUniformAmount = Decimal(stallNumber(summary.TotalUniformAmount) + stallNumber(item.UniformAmount))
 		totals := &summary.TableTotals
 		totals.IngredientCostAmount = Decimal(stallNumber(totals.IngredientCostAmount) + stallNumber(item.IngredientCostAmount))
@@ -391,6 +397,8 @@ func (s *Store) StallsWithTurnover(ctx context.Context, month, keyword string) (
 			// 非自营档口的正向实际需交付金额需要在月度核算时作为对外支出结算。
 			if remaining := stallNumber(item.Remaining); remaining > 0 {
 				summary.OtherStallUnallocatedBalance = Decimal(stallNumber(summary.OtherStallUnallocatedBalance) + remaining)
+			} else if remaining < 0 {
+				summary.OtherStallReceivableAmount = Decimal(stallNumber(summary.OtherStallReceivableAmount) - remaining)
 			}
 		}
 	}
@@ -478,8 +486,11 @@ func (s *Store) SaveStall(ctx context.Context, id, actor uint64, v request.Stall
 			return 0, err
 		}
 		id = uint64(last)
+		if _, err := tx.ExecContext(ctx, `UPDATE stall_accounts SET previous_name=name WHERE id=?`, id); err != nil {
+			return 0, err
+		}
 	} else {
-		result, err := tx.ExecContext(ctx, `UPDATE stall_accounts SET stall_no=?,name=?,responsible_name=?,responsible_mobile=?,monthly_rent=?,fixed_commission_amount=?,default_guaranteed_amount=?,allocation_mode=?,profit_jia_rate=?,profit_yi_rate=?,guaranteed_rate=?,base_amount_rate=?,base_amount_factor=?,total_amount_rate=?,remark=? WHERE id=? AND active=1`, append(values, id)...)
+		result, err := tx.ExecContext(ctx, `UPDATE stall_accounts SET previous_name=IF(BINARY name<>BINARY ?,name,previous_name),stall_no=?,name=?,responsible_name=?,responsible_mobile=?,monthly_rent=?,fixed_commission_amount=?,default_guaranteed_amount=?,allocation_mode=?,profit_jia_rate=?,profit_yi_rate=?,guaranteed_rate=?,base_amount_rate=?,base_amount_factor=?,total_amount_rate=?,remark=? WHERE id=? AND active=1`, append(append([]any{v.Name}, values...), id)...)
 		if err != nil {
 			return 0, err
 		}
