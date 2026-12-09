@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -52,16 +53,22 @@ func (s *Store) MonthlyOperatingExpense(ctx context.Context, month string) (resp
 	if err != nil {
 		return response.StallMonthlyExpense{}, apperror.Wrap(err, "读取当月经营支出失败")
 	}
+	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(special_expenses_json,'') FROM stall_monthly_expenses WHERE expense_month=?`, month+"-01").Scan(&v.SpecialExpensesJSON); err != nil {
+		return v, err
+	}
 	v.WaterAmount, v.ElectricityAmount = Decimal(row.water), Decimal(row.electricity)
+	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(special_receipts_json,'') FROM stall_monthly_expenses WHERE expense_month=?`, month+"-01").Scan(&v.SpecialReceiptsJSON); err != nil {
+		return v, err
+	}
 	v.SocialInsuranceAmount, v.DisinfectionAmount, v.PrivatePurchaseAmount = Decimal(row.socialInsurance), Decimal(row.disinfection), Decimal(row.privatePurchase)
 	// 人工成本始终取工资明细的实发合计，避免旧版月度手工覆盖掩盖临时工工资。
 	v.PayrollAmount = Decimal(automatic)
-	if err := s.DB.QueryRowContext(ctx, `SELECT special_receipt_remark,special_receipt_amount,school_finance_meal_amount,school_activity_amount,insurance_amount,school_fine_amount FROM stall_monthly_expenses WHERE expense_month=?`, month+"-01").Scan(&v.SpecialReceiptRemark, &v.SpecialReceiptAmount, &v.SchoolFinanceMealAmount, &v.SchoolActivityAmount, &v.InsuranceAmount, &v.SchoolFineAmount); err != nil {
+	if err := s.DB.QueryRowContext(ctx, `SELECT special_subsidy_amount,special_subsidy_remark,special_receipt_remark,special_receipt_amount,insurance_amount,school_fine_amount FROM stall_monthly_expenses WHERE expense_month=?`, month+"-01").Scan(&v.SpecialSubsidyAmount, &v.SpecialSubsidyRemark, &v.SpecialReceiptRemark, &v.SpecialReceiptAmount, &v.InsuranceAmount, &v.SchoolFineAmount); err != nil {
 		return v, err
 	}
 	v.TotalAmount = Decimal(row.water + row.electricity + row.socialInsurance + row.disinfection + row.privatePurchase + stallNumber(v.PayrollAmount))
 	v.LedgerPosted = row.waterLedger.Valid || row.electricityLedger.Valid || row.socialInsuranceLedger.Valid || row.disinfectionLedger.Valid || row.privatePurchaseLedger.Valid || row.conradLedger.Valid || row.cardIncomeLedger.Valid || row.huilaimiIncomeLedger.Valid
-	v.TotalAmount = Decimal(stallNumber(v.TotalAmount) + stallNumber(v.InsuranceAmount) + stallNumber(v.SchoolFineAmount))
+	v.TotalAmount = Decimal(stallNumber(v.TotalAmount) + stallNumber(v.InsuranceAmount) + stallNumber(v.SchoolFineAmount) + stallNumber(v.SpecialSubsidyAmount))
 	return v, nil
 }
 
@@ -99,15 +106,13 @@ func (s *Store) SaveMonthlyOperatingExpense(ctx context.Context, actor uint64, i
 		return MiniInputError{"已入账的经营支出不能修改；人工成本按工资表实发金额自动汇总"}
 	}
 	// 保留字段兼容旧数据，但保存水电时清除旧版工资覆盖值。
+	if strings.TrimSpace(input.SpecialSubsidyAmount) == "" {
+		input.SpecialSubsidyAmount = "0"
+	}
 	if strings.TrimSpace(input.SpecialReceiptAmount) == "" {
 		input.SpecialReceiptAmount = "0"
 	}
-	if strings.TrimSpace(input.SchoolFinanceMealAmount) == "" {
-		input.SchoolFinanceMealAmount = "0"
-	}
-	if strings.TrimSpace(input.SchoolActivityAmount) == "" {
-		input.SchoolActivityAmount = "0"
-	}
+
 	if row.waterLedger.Valid || row.electricityLedger.Valid || row.cardIncomeLedger.Valid || row.huilaimiIncomeLedger.Valid {
 		return MiniInputError{"已入账，请先撤销入账后修改"}
 	}
@@ -123,8 +128,26 @@ func (s *Store) SaveMonthlyOperatingExpense(ctx context.Context, actor uint64, i
 	if strings.TrimSpace(input.SchoolFineAmount) == "" {
 		input.SchoolFineAmount = "0"
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE stall_monthly_expenses SET special_receipt_remark=?,special_receipt_amount=?,school_finance_meal_amount=?,school_activity_amount=?,insurance_amount=?,school_fine_amount=? WHERE expense_month=?`, input.SpecialReceiptRemark, input.SpecialReceiptAmount, input.SchoolFinanceMealAmount, input.SchoolActivityAmount, input.InsuranceAmount, input.SchoolFineAmount, input.Month+"-01"); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE stall_monthly_expenses SET special_subsidy_amount=?,special_subsidy_remark=?,special_receipt_remark=?,special_receipt_amount=?,insurance_amount=?,school_fine_amount=? WHERE expense_month=?`, input.SpecialSubsidyAmount, input.SpecialSubsidyRemark, input.SpecialReceiptRemark, input.SpecialReceiptAmount, input.InsuranceAmount, input.SchoolFineAmount, input.Month+"-01"); err != nil {
 		return err
+	}
+	if input.SpecialExpenses != nil {
+		data, err := json.Marshal(input.SpecialExpenses)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE stall_monthly_expenses SET special_expenses_json=? WHERE expense_month=?`, string(data), input.Month+"-01"); err != nil {
+			return err
+		}
+	}
+	if input.SpecialReceipts != nil {
+		data, err := json.Marshal(input.SpecialReceipts)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE stall_monthly_expenses SET special_receipts_json=? WHERE expense_month=?`, string(data), input.Month+"-01"); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -236,28 +259,65 @@ func (s *Store) PostMonthlyOperatingExpenseLedger(ctx context.Context, actor uin
 	if err != nil {
 		return apperror.Wrap(err, "写入私下采购费用台账失败")
 	}
-	var schoolActivity float64
+	var subsidy float64
+	var subsidyRemark string
+	if err := tx.QueryRowContext(ctx, `SELECT special_subsidy_amount,special_subsidy_remark FROM stall_monthly_expenses WHERE expense_month=?`, input.Month+"-01").Scan(&subsidy, &subsidyRemark); err != nil {
+		return err
+	}
+	var expenseJSON string
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(special_expenses_json,'') FROM stall_monthly_expenses WHERE expense_month=?`, input.Month+"-01").Scan(&expenseJSON); err != nil {
+		return err
+	}
+	expenses := []request.SpecialReceiptItem{{Amount: Decimal(subsidy), Remark: subsidyRemark}}
+	if expenseJSON != "" {
+		if err := json.Unmarshal([]byte(expenseJSON), &expenses); err != nil {
+			return err
+		}
+	}
+	var subsidyID uint64
+	for _, item := range expenses {
+		id, err := post("expense", "特殊支出", "特殊支出", stallNumber(item.Amount))
+		if err != nil {
+			return err
+		}
+		if id != 0 {
+			subsidyID = id
+			if _, err := tx.ExecContext(ctx, `UPDATE ledger_entries SET remark=? WHERE id=?`, "档口月度核算自动入账；"+item.Remark, id); err != nil {
+				return err
+			}
+		}
+	}
 	var specialReceipt float64
+	selfCouponID, err := post("income", "自营档口优惠券收入", "自营档口优惠券收入", stallNumber(stallSummary.SelfOperatedCouponAmount))
+	if err != nil {
+		return apperror.Wrap(err, "写入自营优惠券收入失败")
+	}
 	var specialReceiptRemark string
 	if err := tx.QueryRowContext(ctx, `SELECT special_receipt_amount,special_receipt_remark FROM stall_monthly_expenses WHERE expense_month=?`, input.Month+"-01").Scan(&specialReceipt, &specialReceiptRemark); err != nil {
 		return err
 	}
-	specialReceiptID, err := post("income", "特殊回款", "特殊回款", specialReceipt)
-	if err != nil {
-		return apperror.Wrap(err, "写入特殊回款失败")
-	}
-	var meal float64
-	if err := tx.QueryRowContext(ctx, `SELECT school_finance_meal_amount FROM stall_monthly_expenses WHERE expense_month=?`, input.Month+"-01").Scan(&meal); err != nil {
+	var receiptJSON string
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(special_receipts_json,'') FROM stall_monthly_expenses WHERE expense_month=?`, input.Month+"-01").Scan(&receiptJSON); err != nil {
 		return err
 	}
-	if specialReceiptID != 0 && strings.TrimSpace(specialReceiptRemark) != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE ledger_entries SET remark=? WHERE id=?`, "档口月度核算自动入账；"+specialReceiptRemark, specialReceiptID); err != nil {
+	receipts := []request.SpecialReceiptItem{{Amount: Decimal(specialReceipt), Remark: specialReceiptRemark}}
+	if receiptJSON != "" {
+		if err := json.Unmarshal([]byte(receiptJSON), &receipts); err != nil {
 			return err
 		}
 	}
-	mealID, err := post("income", "学校财务订餐", "学校财务订餐", meal)
-	if err != nil {
-		return err
+	var specialReceiptID uint64
+	for _, receipt := range receipts {
+		id, err := post("income", "特殊回款", "特殊回款", stallNumber(receipt.Amount))
+		if err != nil {
+			return err
+		}
+		if id != 0 {
+			specialReceiptID = id
+			if _, err := tx.ExecContext(ctx, `UPDATE ledger_entries SET remark=? WHERE id=?`, "档口月度核算自动入账；"+receipt.Remark, id); err != nil {
+				return err
+			}
+		}
 	}
 	var insurance, schoolFine float64
 	if err := tx.QueryRowContext(ctx, `SELECT insurance_amount,school_fine_amount FROM stall_monthly_expenses WHERE expense_month=?`, input.Month+"-01").Scan(&insurance, &schoolFine); err != nil {
@@ -271,13 +331,7 @@ func (s *Store) PostMonthlyOperatingExpenseLedger(ctx context.Context, actor uin
 	if err != nil {
 		return apperror.Wrap(err, "写入学校罚款支出失败")
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT school_activity_amount FROM stall_monthly_expenses WHERE expense_month=?`, input.Month+"-01").Scan(&schoolActivity); err != nil {
-		return err
-	}
-	activityID, err := post("income", "承包学校活动", "承包学校活动", schoolActivity)
-	if err != nil {
-		return apperror.Wrap(err, "写入承包学校活动收入失败")
-	}
+
 	conradID, err := post("expense", "康莱德抽点", "康莱德卡机抽点", conradAmount)
 	if err != nil {
 		return apperror.Wrap(err, "写入康莱德抽点台账失败")
@@ -340,7 +394,7 @@ func (s *Store) PostMonthlyOperatingExpenseLedger(ctx context.Context, actor uin
 			return err
 		}
 	}
-	if specialReceiptID == 0 && mealID == 0 && insuranceID == 0 && schoolFineID == 0 && activityID == 0 && waterID == 0 && electricityID == 0 && socialInsuranceID == 0 && disinfectionID == 0 && privatePurchaseID == 0 && conradID == 0 && cardIncomeID == 0 && huilaimiIncomeID == 0 && dailyFreshFruitHuilaimiID == 0 && stallCostID == 0 && deliveryID == 0 {
+	if selfCouponID == 0 && subsidyID == 0 && specialReceiptID == 0 && insuranceID == 0 && schoolFineID == 0 && waterID == 0 && electricityID == 0 && socialInsuranceID == 0 && disinfectionID == 0 && privatePurchaseID == 0 && conradID == 0 && cardIncomeID == 0 && huilaimiIncomeID == 0 && dailyFreshFruitHuilaimiID == 0 && stallCostID == 0 && deliveryID == 0 {
 		return MiniInputError{"本月没有可确认入账的经营支出、康莱德抽点、档口成本、实际需交付档口金额、每日鲜果汇来米或营业收入"}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE stall_monthly_expenses SET water_ledger_entry_id=NULLIF(?,0),electricity_ledger_entry_id=NULLIF(?,0),social_insurance_ledger_entry_id=NULLIF(?,0),disinfection_ledger_entry_id=NULLIF(?,0),private_purchase_ledger_entry_id=NULLIF(?,0),conrad_ledger_entry_id=NULLIF(?,0),card_income_ledger_entry_id=NULLIF(?,0),huilaimi_income_ledger_entry_id=NULLIF(?,0) WHERE expense_month=?`, waterID, electricityID, socialInsuranceID, disinfectionID, privatePurchaseID, conradID, cardIncomeID, huilaimiIncomeID, input.Month+"-01"); err != nil {
@@ -372,7 +426,7 @@ func (s *Store) RevokeMonthlyOperatingExpenseLedger(ctx context.Context, actor u
 		return apperror.Wrap(err, "读取月度核算入账状态失败")
 	}
 	ids := make([]int64, 0, 8)
-	activityRows, err := tx.QueryContext(ctx, `SELECT id FROM ledger_entries WHERE summary IN (?,?,?,?,?,?) AND remark LIKE '档口月度核算自动入账%' AND active=1 FOR UPDATE`, month+"承包学校活动", month+"保险", month+"学校罚款", month+"学校财务订餐", month+"档口应收回款", month+"特殊回款")
+	activityRows, err := tx.QueryContext(ctx, `SELECT id FROM ledger_entries WHERE summary IN (?,?,?,?,?,?,?,?,?) AND remark LIKE '档口月度核算自动入账%' AND active=1 FOR UPDATE`, month+"承包学校活动", month+"保险", month+"学校罚款", month+"学校财务订餐", month+"档口应收回款", month+"特殊回款", month+"特殊补贴", month+"自营档口优惠券收入", month+"特殊支出")
 	if err != nil {
 		return err
 	}

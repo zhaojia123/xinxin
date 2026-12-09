@@ -369,6 +369,7 @@ type StallSummary struct {
 	// TotalAdvertisingAmount 是当月所有档口广告费用合计，计入月度盈亏。
 	TotalAdvertisingAmount     string `json:"total_advertising_amount"`
 	TotalCouponAmount          string `json:"total_coupon_amount"`
+	SelfOperatedCouponAmount   string `json:"self_operated_coupon_amount"`
 	OtherStallReceivableAmount string `json:"other_stall_receivable_amount"`
 	// TotalUniformAmount 是当月所有档口工装费用合计，计入月度盈亏。
 	TotalUniformAmount    string `json:"total_uniform_amount"`
@@ -431,25 +432,27 @@ type StallTableTotals struct {
 
 // StallMonthlyExpense 是档口月度核算使用的经营支出。
 type StallMonthlyExpense struct {
-	Month                   string `json:"month"`
-	WaterAmount             string `json:"water_amount"`
-	ElectricityAmount       string `json:"electricity_amount"`
-	SocialInsuranceAmount   string `json:"social_insurance_amount"`
-	DisinfectionAmount      string `json:"disinfection_amount"`
-	PrivatePurchaseAmount   string `json:"private_purchase_amount"`
-	SchoolActivityAmount    string `json:"school_activity_amount"`
-	SchoolFinanceMealAmount string `json:"school_finance_meal_amount"`
-	SpecialReceiptAmount    string `json:"special_receipt_amount"`
-	SpecialReceiptRemark    string `json:"special_receipt_remark"`
-	InsuranceAmount         string `json:"insurance_amount"`
-	SchoolFineAmount        string `json:"school_fine_amount"`
-	AutomaticPayrollAmount  string `json:"automatic_payroll_amount"`
-	PayrollAmount           string `json:"payroll_amount"`
-	TotalAmount             string `json:"total_amount"`
-	ConradAmount            string `json:"conrad_amount"`
-	CardIncomeAmount        string `json:"card_income_amount"`
-	HuilaimiIncomeAmount    string `json:"huilaimi_income_amount"`
-	LedgerPosted            bool   `json:"ledger_posted"`
+	SpecialReceiptsJSON    string `json:"special_receipts_json"`
+	SpecialExpensesJSON    string `json:"special_expenses_json"`
+	Month                  string `json:"month"`
+	WaterAmount            string `json:"water_amount"`
+	ElectricityAmount      string `json:"electricity_amount"`
+	SocialInsuranceAmount  string `json:"social_insurance_amount"`
+	DisinfectionAmount     string `json:"disinfection_amount"`
+	PrivatePurchaseAmount  string `json:"private_purchase_amount"`
+	SpecialReceiptAmount   string `json:"special_receipt_amount"`
+	SpecialReceiptRemark   string `json:"special_receipt_remark"`
+	SpecialSubsidyAmount   string `json:"special_subsidy_amount"`
+	SpecialSubsidyRemark   string `json:"special_subsidy_remark"`
+	InsuranceAmount        string `json:"insurance_amount"`
+	SchoolFineAmount       string `json:"school_fine_amount"`
+	AutomaticPayrollAmount string `json:"automatic_payroll_amount"`
+	PayrollAmount          string `json:"payroll_amount"`
+	TotalAmount            string `json:"total_amount"`
+	ConradAmount           string `json:"conrad_amount"`
+	CardIncomeAmount       string `json:"card_income_amount"`
+	HuilaimiIncomeAmount   string `json:"huilaimi_income_amount"`
+	LedgerPosted           bool   `json:"ledger_posted"`
 }
 
 // StallCostEntry 是自营档口成本页面的一行明细。

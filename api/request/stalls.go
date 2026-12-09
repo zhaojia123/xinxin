@@ -2,6 +2,7 @@ package request
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -174,19 +175,26 @@ func (v *StallMonthlyRuleInput) Validate() error {
 }
 
 // StallMonthlyExpenseInput 保存指定月份的经营支出；人工成本始终从工资明细实发金额汇总。
+type SpecialReceiptItem struct {
+	Amount string `json:"amount"`
+	Remark string `json:"remark"`
+}
+
 type StallMonthlyExpenseInput struct {
-	Month                   string `json:"month"`
-	WaterAmount             string `json:"water_amount"`
-	ElectricityAmount       string `json:"electricity_amount"`
-	SocialInsuranceAmount   string `json:"social_insurance_amount"`
-	DisinfectionAmount      string `json:"disinfection_amount"`
-	PrivatePurchaseAmount   string `json:"private_purchase_amount"`
-	SchoolActivityAmount    string `json:"school_activity_amount"`
-	SchoolFinanceMealAmount string `json:"school_finance_meal_amount"`
-	SpecialReceiptAmount    string `json:"special_receipt_amount"`
-	SpecialReceiptRemark    string `json:"special_receipt_remark"`
-	InsuranceAmount         string `json:"insurance_amount"`
-	SchoolFineAmount        string `json:"school_fine_amount"`
+	SpecialReceipts       []SpecialReceiptItem `json:"special_receipts"`
+	SpecialExpenses       []SpecialReceiptItem `json:"special_expenses"`
+	Month                 string               `json:"month"`
+	WaterAmount           string               `json:"water_amount"`
+	ElectricityAmount     string               `json:"electricity_amount"`
+	SocialInsuranceAmount string               `json:"social_insurance_amount"`
+	DisinfectionAmount    string               `json:"disinfection_amount"`
+	PrivatePurchaseAmount string               `json:"private_purchase_amount"`
+	SpecialReceiptAmount  string               `json:"special_receipt_amount"`
+	SpecialReceiptRemark  string               `json:"special_receipt_remark"`
+	SpecialSubsidyAmount  string               `json:"special_subsidy_amount"`
+	SpecialSubsidyRemark  string               `json:"special_subsidy_remark"`
+	InsuranceAmount       string               `json:"insurance_amount"`
+	SchoolFineAmount      string               `json:"school_fine_amount"`
 }
 
 // StallMonthlyExpenseLedgerInput 确认月度核算产生的水电、康莱德及营业收支流水。
@@ -559,6 +567,53 @@ func (v *StallSettingsInput) Validate() error {
 }
 
 func (v *StallMonthlyExpenseInput) Validate() error {
+	if v.SpecialExpenses != nil {
+		if len(v.SpecialExpenses) > 100 {
+			return fmt.Errorf("特殊支出最多100条")
+		}
+		var cents int64
+		for i := range v.SpecialExpenses {
+			item := &v.SpecialExpenses[i]
+			if err := validateDecimal(item.Amount, "特殊支出", 1000000000); err != nil {
+				return err
+			}
+			item.Remark = strings.TrimSpace(item.Remark)
+			if len([]rune(item.Remark)) > 400 {
+				return fmt.Errorf("特殊支出备注不能超过400字")
+			}
+			amount, _ := strconv.ParseFloat(item.Amount, 64)
+			cents += int64(math.Round(amount * 100))
+		}
+		v.SpecialSubsidyAmount = fmt.Sprintf("%.2f", float64(cents)/100)
+		v.SpecialSubsidyRemark = ""
+	}
+	if v.SpecialReceipts != nil {
+		if len(v.SpecialReceipts) > 100 {
+			return fmt.Errorf("特殊回款最多100条")
+		}
+		var cents int64
+		for i := range v.SpecialReceipts {
+			item := &v.SpecialReceipts[i]
+			if err := validateDecimal(item.Amount, "特殊回款", 1000000000); err != nil {
+				return err
+			}
+			item.Remark = strings.TrimSpace(item.Remark)
+			if len([]rune(item.Remark)) > 400 {
+				return fmt.Errorf("特殊回款备注不能超过400字")
+			}
+			amount, _ := strconv.ParseFloat(item.Amount, 64)
+			cents += int64(math.Round(amount * 100))
+		}
+		v.SpecialReceiptAmount = fmt.Sprintf("%.2f", float64(cents)/100)
+		v.SpecialReceiptRemark = ""
+	}
+	v.SpecialSubsidyRemark = strings.TrimSpace(v.SpecialSubsidyRemark)
+	if len([]rune(v.SpecialSubsidyRemark)) > 400 {
+		return fmt.Errorf("特殊补贴备注不能超过400字")
+	}
+	if err := validateDecimal(v.SpecialSubsidyAmount, "特殊补贴", 1000000000); err != nil {
+		return err
+	}
 	v.SpecialReceiptRemark = strings.TrimSpace(v.SpecialReceiptRemark)
 	if len([]rune(v.SpecialReceiptRemark)) > 400 {
 		return fmt.Errorf("特殊回款备注不能超过400字")
@@ -566,16 +621,10 @@ func (v *StallMonthlyExpenseInput) Validate() error {
 	if err := validateDecimal(v.SpecialReceiptAmount, "特殊回款", 1000000000); err != nil {
 		return err
 	}
-	if err := validateDecimal(v.SchoolFinanceMealAmount, "学校财务订餐", 1000000000); err != nil {
-		return err
-	}
 	for _, item := range []struct{ value, label string }{{v.InsuranceAmount, "保险"}, {v.SchoolFineAmount, "学校罚款"}} {
 		if err := validateDecimal(item.value, item.label, 1000000000); err != nil {
 			return err
 		}
-	}
-	if err := validateDecimal(v.SchoolActivityAmount, "承包学校活动", 1000000000); err != nil {
-		return err
 	}
 	if _, err := time.Parse("2006-01", strings.TrimSpace(v.Month)); err != nil {
 		return fmt.Errorf("经营支出月份格式必须是YYYY-MM")

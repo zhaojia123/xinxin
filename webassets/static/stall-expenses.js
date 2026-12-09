@@ -23,8 +23,50 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   const escapeHTML = (value) => String(value ?? "").replace(/[&<>'"]/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"})[char]);
 
+  const receiptRoot = form.querySelector("[data-special-receipts]");
+  const receiptRows = receiptRoot?.querySelector("[data-receipt-rows]");
+  const posted = receiptRoot?.dataset.posted === "true";
+  const addReceipt = (item = {}) => {
+    const row = document.createElement("div");
+    row.dataset.receiptRow = "";
+    row.innerHTML = `<input type="number" min="0" step="0.01" data-receipt-amount aria-label="特殊回款金额" value="${escapeHTML(item.amount || "0.00")}" ${posted ? "readonly" : ""}><input type="text" maxlength="400" data-receipt-remark aria-label="特殊回款备注" placeholder="备注（选填）" value="${escapeHTML(item.remark || "")}" ${posted ? "readonly" : ""}>${posted ? "" : '<button type="button" class="cashflow-remove" data-remove-receipt>删除</button>'}`;
+    receiptRows.appendChild(row);
+  };
+  if (receiptRoot) {
+    const raw = receiptRoot.querySelector("[data-receipts-json]").value;
+    const items = raw ? JSON.parse(raw) : [{amount:form.elements.special_receipt_amount.value,remark:form.elements.special_receipt_remark.value}];
+    items.forEach(addReceipt);
+    receiptRoot.querySelector("[data-add-receipt]").hidden = posted;
+    receiptRoot.addEventListener("click", event => {
+      if (event.target.closest("[data-add-receipt]")) addReceipt();
+      if (event.target.closest("[data-remove-receipt]")) { event.target.closest("[data-receipt-row]").remove(); form.requestSubmit(); }
+    });
+    receiptRows.addEventListener("input", () => { clearTimeout(autoSaveTimer); });
+ receiptRows.addEventListener("focusout", () => { clearTimeout(autoSaveTimer); autoSaveTimer=setTimeout(() => { if (!receiptRows.contains(document.activeElement)) form.requestSubmit(); }, 250); });
+  }
+  const expenseRoot = form.querySelector("[data-special-expenses]");
+  const expenseRows = expenseRoot?.querySelector("[data-expense-rows]");
+  const expensePosted = expenseRoot?.dataset.posted === "true";
+  const addExpense = (item = {}) => {
+    const row = document.createElement("div");
+    row.dataset.expenseRow = "";
+    row.innerHTML = `<input type="number" min="0" step="0.01" data-expense-amount aria-label="特殊支出金额" value="${escapeHTML(item.amount || "0.00")}" ${expensePosted ? "readonly" : ""}><input type="text" maxlength="400" data-expense-remark aria-label="特殊支出备注" placeholder="备注（选填）" value="${escapeHTML(item.remark || "")}" ${expensePosted ? "readonly" : ""}>${expensePosted ? "" : '<button type="button" class="cashflow-remove" data-remove-expense>删除</button>'}`;
+    expenseRows.appendChild(row);
+  };
+  if (expenseRoot) {
+    const raw = expenseRoot.querySelector("[data-expenses-json]").value;
+    const items = raw ? JSON.parse(raw) : [{amount:form.elements.special_subsidy_amount.value,remark:form.elements.special_subsidy_remark.value}];
+    items.forEach(addExpense);
+    expenseRoot.querySelector("[data-add-expense]").hidden = expensePosted;
+    expenseRoot.addEventListener("click", event => {
+      if (event.target.closest("[data-add-expense]")) addExpense();
+      if (event.target.closest("[data-remove-expense]")) { event.target.closest("[data-expense-row]").remove(); form.requestSubmit(); }
+    });
+    expenseRows.addEventListener("input", () => { clearTimeout(autoSaveTimer); });
+ expenseRows.addEventListener("focusout", () => { clearTimeout(autoSaveTimer); autoSaveTimer=setTimeout(() => { if (!expenseRows.contains(document.activeElement)) form.requestSubmit(); }, 250); });
+  }
   // 金额输入完成或离开输入框后直接保存，避免再额外点击保存按钮。
-  form?.querySelectorAll('input[name="water_amount"], input[name="electricity_amount"], input[name="social_insurance_amount"], input[name="disinfection_amount"], input[name="private_purchase_amount"], input[name="school_activity_amount"], input[name="school_finance_meal_amount"], input[name="special_receipt_amount"], input[name="special_receipt_remark"], input[name="insurance_amount"], input[name="school_fine_amount"]').forEach((input) => {
+  form?.querySelectorAll('input[name="water_amount"], input[name="electricity_amount"], input[name="social_insurance_amount"], input[name="disinfection_amount"], input[name="private_purchase_amount"], input[name="special_receipt_amount"], input[name="special_receipt_remark"], input[name="special_subsidy_amount"], input[name="special_subsidy_remark"], input[name="insurance_amount"], input[name="school_fine_amount"]').forEach((input) => {
     const saveWhenReady = () => {
       clearTimeout(autoSaveTimer);
       if (input.value === "") return;
@@ -46,6 +88,8 @@ document.addEventListener("DOMContentLoaded", () => {
     errorBox.textContent = "";
     const submitButton = form.querySelector('[type="submit"]');
     const values = Object.fromEntries(new FormData(form));
+    if (receiptRows) values.special_receipts = Array.from(receiptRows.querySelectorAll("[data-receipt-row]"), row => ({amount:row.querySelector("[data-receipt-amount]").value || "0",remark:row.querySelector("[data-receipt-remark]").value}));
+    if (expenseRows) values.special_expenses = Array.from(expenseRows.querySelectorAll("[data-expense-row]"), row => ({amount:row.querySelector("[data-expense-amount]").value || "0",remark:row.querySelector("[data-expense-remark]").value}));
     submitButton.disabled = true;
     try {
       await requestJSON("/api/admin/stall-monthly-expenses", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(values)});

@@ -143,7 +143,7 @@ func ApplyMonthlyOperatingExpense(summary *response.StallSummary, expense respon
 	// 广告、工装与非自营米油按约定作为正值加入盈亏；经营支出和康莱德抽点统一扣除。
 	extraOperatingCost := stallNumber(summary.TotalAdvertisingAmount) + stallNumber(summary.TotalUniformAmount)
 	// 优惠券已增加档口交付金额，需从抽成口径的利润中扣除一次。
-	result := commissionBeforeExpense - operating + extraOperatingCost + stallNumber(summary.OtherStallRiceOilCost) + stallNumber(expense.SchoolActivityAmount) + stallNumber(expense.SchoolFinanceMealAmount) + stallNumber(expense.SpecialReceiptAmount) - stallNumber(summary.TotalCouponAmount)
+	result := commissionBeforeExpense - operating + extraOperatingCost + stallNumber(summary.OtherStallRiceOilCost) + stallNumber(expense.SpecialReceiptAmount) - (stallNumber(summary.TotalCouponAmount) - stallNumber(summary.SelfOperatedCouponAmount))
 	summary.OperatingExpense = Decimal(operating)
 	summary.CommissionBeforeOperatingExpense = Decimal(commissionBeforeExpense)
 	summary.BalanceBeforeExpenses = Decimal(commissionBeforeExpense)
@@ -215,10 +215,10 @@ func stallSelect() string {
 
 func stallMonthlySelect() string {
 	return `SELECT s.id,s.stall_no,s.name,s.previous_name,s.responsible_name,s.responsible_mobile,
-	 CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND t.turnover_month>='2026-10-01' THEN 0 ELSE COALESCE(r.monthly_rent,s.monthly_rent) END,CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND t.turnover_month>='2026-10-01' THEN 0 ELSE COALESCE(r.fixed_commission_amount,s.fixed_commission_amount) END,COALESCE(r.default_guaranteed_amount,s.default_guaranteed_amount),
+	 CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND m.cost_month>='2026-10-01' THEN 0 ELSE COALESCE(r.monthly_rent,s.monthly_rent) END,CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND m.cost_month>='2026-10-01' THEN 0 ELSE COALESCE(r.fixed_commission_amount,s.fixed_commission_amount) END,COALESCE(r.default_guaranteed_amount,s.default_guaranteed_amount),
  COALESCE(r.allocation_mode,s.allocation_mode),COALESCE(r.profit_jia_rate,s.profit_jia_rate),COALESCE(r.profit_yi_rate,s.profit_yi_rate),
-	CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND t.turnover_month>='2026-10-01' THEN 0 ELSE COALESCE(r.guaranteed_rate,s.guaranteed_rate) END,CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND t.turnover_month>='2026-10-01' THEN 0 ELSE COALESCE(r.base_amount_rate,s.base_amount_rate) END,CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND t.turnover_month>='2026-10-01' THEN 0 ELSE COALESCE(r.base_amount_factor,s.base_amount_factor) END,CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND t.turnover_month>='2026-10-01' THEN 0 ELSE COALESCE(r.total_amount_rate,s.total_amount_rate) END,COALESCE(r.remark,s.remark),
-	 t.id,DATE_FORMAT(t.turnover_month,'%Y-%m'),COALESCE(t.card_amount,0),COALESCE(t.huilaimi_amount,0),COALESCE((SELECT SUM(c.amount) FROM stall_cost_entries c WHERE c.stall_id=s.id AND c.cost_month=t.turnover_month AND c.active=1),0),COALESCE((SELECT SUM(c.rice_oil_amount) FROM stall_cost_entries c WHERE c.stall_id=s.id AND c.cost_month=t.turnover_month AND c.active=1),0),COALESCE(e.advertising_amount,0),COALESCE(e.uniform_amount,0),COALESCE(e.coupon_amount,0),COALESCE(t.guaranteed_amount,0),t.manual_own_commission`
+	CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND m.cost_month>='2026-10-01' THEN 0 ELSE COALESCE(r.guaranteed_rate,s.guaranteed_rate) END,CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND m.cost_month>='2026-10-01' THEN 0 ELSE COALESCE(r.base_amount_rate,s.base_amount_rate) END,CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND m.cost_month>='2026-10-01' THEN 0 ELSE COALESCE(r.base_amount_factor,s.base_amount_factor) END,CASE WHEN r.stall_id IS NULL AND (s.stall_no='S08' OR s.name='豪乐士汉堡') AND m.cost_month>='2026-10-01' THEN 0 ELSE COALESCE(r.total_amount_rate,s.total_amount_rate) END,COALESCE(r.remark,s.remark),
+	 t.id,DATE_FORMAT(m.cost_month,'%Y-%m'),COALESCE(t.card_amount,0),COALESCE(t.huilaimi_amount,0),COALESCE((SELECT SUM(c.amount) FROM stall_cost_entries c WHERE c.stall_id=s.id AND c.cost_month=m.cost_month AND c.active=1),0),COALESCE((SELECT SUM(c.rice_oil_amount) FROM stall_cost_entries c WHERE c.stall_id=s.id AND c.cost_month=m.cost_month AND c.active=1),0),COALESCE(e.advertising_amount,0),COALESCE(e.uniform_amount,0),COALESCE(e.coupon_amount,0),COALESCE(t.guaranteed_amount,0),t.manual_own_commission`
 }
 
 // StallSettings 查询指定月份的康莱德公司抽成比例；未设置时默认2.8%。
@@ -332,8 +332,8 @@ func (s *Store) StallsWithTurnover(ctx context.Context, month, keyword string) (
 		return nil, response.StallSummary{}, err
 	}
 	keyword = strings.TrimSpace(keyword)
-	query := stallMonthlySelect() + ` FROM stall_accounts s LEFT JOIN stall_turnovers t ON t.stall_id=s.id AND t.turnover_month=? AND t.active=1 LEFT JOIN stall_monthly_rules r ON r.stall_id=s.id AND r.turnover_month=? LEFT JOIN stall_monthly_extra_costs e ON e.stall_id=s.id AND e.cost_month=? WHERE s.active=1`
-	args := []any{month + "-01", month + "-01", month + "-01"}
+	query := stallMonthlySelect() + ` FROM stall_accounts s CROSS JOIN (SELECT ? AS cost_month) m LEFT JOIN stall_turnovers t ON t.stall_id=s.id AND t.turnover_month=? AND t.active=1 LEFT JOIN stall_monthly_rules r ON r.stall_id=s.id AND r.turnover_month=? LEFT JOIN stall_monthly_extra_costs e ON e.stall_id=s.id AND e.cost_month=? WHERE s.active=1`
+	args := []any{month + "-01", month + "-01", month + "-01", month + "-01"}
 	if keyword != "" {
 		query += ` AND (s.stall_no LIKE ? OR s.name LIKE ? OR s.responsible_name LIKE ? OR s.responsible_mobile LIKE ?)`
 		value := "%" + keyword + "%"
@@ -374,6 +374,8 @@ func (s *Store) StallsWithTurnover(ctx context.Context, month, keyword string) (
 		summary.TotalCommission = Decimal(stallNumber(summary.TotalCommission) + stallNumber(item.TotalCommission))
 		summary.Remaining = Decimal(stallNumber(summary.Remaining) + stallNumber(item.Remaining))
 		if item.AllocationMode == "profit_share" {
+			// 自营优惠券已加到实际交付金额，作为收入保留，不再从盈亏扣除。
+			summary.SelfOperatedCouponAmount = Decimal(stallNumber(summary.SelfOperatedCouponAmount) + stallNumber(item.CouponAmount))
 			summary.SpecialProfitPool = Decimal(stallNumber(summary.SpecialProfitPool) + stallNumber(item.NetTurnover))
 			summary.SpecialStallCost = Decimal(stallNumber(summary.SpecialStallCost) + stallNumber(item.CostAmount))
 			summary.BalanceBeforeExpenses = Decimal(stallNumber(summary.BalanceBeforeExpenses) + stallNumber(item.OwnCommission))
@@ -439,7 +441,7 @@ func (s *Store) StallMonthlyRecord(ctx context.Context, id uint64, month string)
 	if err := s.ready(); err != nil {
 		return response.Stall{}, err
 	}
-	row := s.DB.QueryRowContext(ctx, stallMonthlySelect()+` FROM stall_accounts s LEFT JOIN stall_turnovers t ON t.stall_id=s.id AND t.turnover_month=? AND t.active=1 LEFT JOIN stall_monthly_rules r ON r.stall_id=s.id AND r.turnover_month=? LEFT JOIN stall_monthly_extra_costs e ON e.stall_id=s.id AND e.cost_month=? WHERE s.id=? AND s.active=1`, month+"-01", month+"-01", month+"-01", id)
+	row := s.DB.QueryRowContext(ctx, stallMonthlySelect()+` FROM stall_accounts s CROSS JOIN (SELECT ? AS cost_month) m LEFT JOIN stall_turnovers t ON t.stall_id=s.id AND t.turnover_month=? AND t.active=1 LEFT JOIN stall_monthly_rules r ON r.stall_id=s.id AND r.turnover_month=? LEFT JOIN stall_monthly_extra_costs e ON e.stall_id=s.id AND e.cost_month=? WHERE s.id=? AND s.active=1`, month+"-01", month+"-01", month+"-01", month+"-01", id)
 	item, err := scanStall(row)
 	if err == sql.ErrNoRows {
 		return response.Stall{}, ErrNotFound
