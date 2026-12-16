@@ -344,6 +344,7 @@ type Stall struct {
 	ManualOwnCommission     string `json:"manual_own_commission"`
 	ManualOwnCommissionSet  bool   `json:"manual_own_commission_set"`
 	CanManualOwnCommission  bool   `json:"can_manual_own_commission"`
+	AfterCostCommission     bool   `json:"after_cost_commission,omitempty"`
 	RentCommission          string `json:"rent_commission"`
 	GuaranteedCommission    string `json:"guaranteed_commission"`
 	BaseCommission          string `json:"base_commission"`
@@ -371,6 +372,8 @@ type StallSummary struct {
 	TotalCouponAmount          string `json:"total_coupon_amount"`
 	SelfOperatedCouponAmount   string `json:"self_operated_coupon_amount"`
 	OtherStallReceivableAmount string `json:"other_stall_receivable_amount"`
+	// SeparateHuilaimiAmount 是未计入档口交付、需单独支付的汇来米。
+	SeparateHuilaimiAmount string `json:"-"`
 	// TotalUniformAmount 是当月所有档口工装费用合计，计入月度盈亏。
 	TotalUniformAmount    string `json:"total_uniform_amount"`
 	ConradCommission      string `json:"conrad_commission"`

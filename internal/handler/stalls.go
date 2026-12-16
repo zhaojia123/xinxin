@@ -97,23 +97,23 @@ type SupplierCostMatrixRow struct {
 	ReferenceOnly bool
 }
 
-// MonthlyProfitShares 统一计算当月经营盈亏及参与方分配，供页面和台账导出复用同一口径。
-func (h *Handler) MonthlyProfitShares(ctx context.Context, month string) ([]response.ProfitShare, error) {
+// monthlyProfitSummary 为台账导出同时保留经营盈亏及分配明细。
+func (h *Handler) monthlyProfitSummary(ctx context.Context, month string) (response.StallSummary, error) {
 	_, summary, err := h.Store.StallsWithTurnover(ctx, month, "")
 	if err != nil {
-		return nil, err
+		return response.StallSummary{}, err
 	}
 	expenses, err := h.Store.MonthlyOperatingExpense(ctx, month)
 	if err != nil {
-		return nil, err
+		return response.StallSummary{}, err
 	}
 	mysql.ApplyMonthlyOperatingExpense(&summary, expenses)
 	shares, _, err := h.Store.ProfitSharesWithSource(ctx, month)
 	if err != nil {
-		return nil, err
+		return response.StallSummary{}, err
 	}
 	mysql.ApplyProfitShares(&summary, shares)
-	return summary.ProfitShares, nil
+	return summary, nil
 }
 
 type SuppliersPageData struct {

@@ -34,7 +34,7 @@
     <div class="table-wrap"><table class="stall-table stall-table-v2"><thead><tr><th>序号</th><th>档口</th><th>负责人</th><th>学校卡机</th><th>汇来米</th><th>总营业额</th><th>食材费用</th><th>米油费用</th><th>广告费用</th><th>工装费用</th><th>优惠券</th><th>档口抽成</th><th>实际需交付档口金额</th><th>操作</th></tr></thead><tbody>{{range .Stalls}}
       <tr data-stall-row data-id="{{.ID}}" data-name="{{.Name}}" data-stall-no="{{.StallNo}}" data-responsible-name="{{.ResponsibleName}}" data-responsible-mobile="{{.ResponsibleMobile}}" data-monthly-rent="{{.MonthlyRent}}" data-fixed-commission-amount="{{.FixedCommissionAmount}}" data-default-guaranteed-amount="{{.DefaultGuaranteedAmount}}" data-allocation-mode="{{.AllocationMode}}" data-profit-jia-rate="{{.ProfitJiaRate}}" data-profit-yi-rate="{{.ProfitYiRate}}" data-guaranteed-rate="{{.GuaranteedRate}}" data-base-amount-rate="{{.BaseAmountRate}}" data-base-amount-factor="{{.BaseAmountFactor}}" data-total-amount-rate="{{.TotalAmountRate}}" data-remark="{{.Remark}}">
         <td>{{.Seq}}</td>
-        <td><strong>{{.Name}}</strong><small class="cell-subtitle">{{.StallNo}}</small></td>
+        <td><strong>{{.Name}}</strong><small class="cell-subtitle">{{.StallNo}}{{if .AfterCostCommission}} · 扣食材和米油后全额抽成{{end}}</small></td>
         <td>{{.ResponsibleName}}<small class="cell-subtitle">{{.ResponsibleMobile}}</small></td>
         <td class="inline-edit-cell" data-inline-turnover-field="card_amount" role="button" tabindex="0" title="点击修改学校卡机营业额"><strong>¥{{.SchoolCardAmount}}</strong><small>点击修改</small></td>
         <td class="inline-edit-cell" data-inline-turnover-field="huilaimi_amount" role="button" tabindex="0" title="点击修改汇来米营业额"><strong>¥{{.HuilaimiAmount}}</strong><small>点击修改</small></td>

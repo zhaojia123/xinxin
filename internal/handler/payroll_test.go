@@ -66,7 +66,7 @@ func TestWriteExcelXLSXWithProfitShareSheet(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	shares := []response.ProfitShare{{Name: "张", Rate: "80.00", Amount: "800.00"}, {Name: "林", Rate: "10.00", Amount: "100.00"}, {Name: "白", Rate: "10.00", LossAmount: "100.00"}}
 	err := writeExcelXLSXWithExtraSheet(recorder, "台账流水.xlsx", "台账流水", "台账流水", []string{"序号", "金额"}, [][]exportCell{{exportInteger("1"), exportNumber("100.00")}}, []int{48, 100}, func(file *excelize.File) error {
-		return appendLedgerProfitShareSheet(file, "2026-10", shares)
+		return appendLedgerProfitShareSheet(file, "2026-10", response.StallSummary{ProfitShares: shares})
 	})
 	if err != nil {
 		t.Fatalf("生成含盈亏分配工作表的 XLSX 失败：%v", err)
@@ -116,7 +116,7 @@ func TestWriteStallMonthlyXLSXUsesSettlementPaymentLayout(t *testing.T) {
 		{Seq: 3, Name: "自选餐", AllocationMode: "profit_share", TotalTurnover: "50.00", IngredientCostAmount: "5.00", RiceOilCostAmount: "5.00"},
 		{Seq: 4, Name: "其他档口", AllocationMode: "custom", TotalTurnover: "100.00", TotalAmountRate: "22.00", OwnCommission: "22.00", IngredientCostAmount: "10.00", Remaining: "68.00"},
 	}
-	if err := writeStallMonthlyXLSX(recorder, "档口月度核算.xlsx", "2026年09月档口月度核算表", stalls); err != nil {
+	if err := writeStallMonthlyXLSX(recorder, "档口月度核算.xlsx", "2026年09月档口月度核算表", stalls, exportCashFlow{}); err != nil {
 		t.Fatalf("生成档口月度核算表失败：%v", err)
 	}
 	book, err := excelize.OpenReader(bytes.NewReader(recorder.Body.Bytes()))
@@ -133,6 +133,56 @@ func TestWriteStallMonthlyXLSXUsesSettlementPaymentLayout(t *testing.T) {
 	}
 	if merged, err := book.GetMergeCells(sheet); err != nil || !hasMergeRange(merged, "K5:K6") {
 		t.Fatalf("大众快餐和自选餐实际支付应合并，合并区域=%v，错误=%v", merged, err)
+	}
+}
+
+func TestNovemberSettlementWorkbook(t *testing.T) {
+	stalls := []response.Stall{
+		{Month: "2026-11", AllocationMode: "profit_share", Remaining: "80.00", RiceOilCostAmount: "3.00"},
+		{Month: "2026-11", AllocationMode: "custom", AfterCostCommission: true, OwnCommission: "14026.97", RiceOilCostAmount: "1120.00", Remaining: "0.00"},
+		{Month: "2026-11", AllocationMode: "custom", AfterCostCommission: true, OwnCommission: "15338.55", Remaining: "0.00"},
+		{Month: "2026-11", AllocationMode: "custom", Remaining: "50.00"},
+		{Month: "2026-11", AllocationMode: "custom", Remaining: "-1.25"},
+	}
+	w := httptest.NewRecorder()
+	if err := writeStallMonthlyXLSX(w, "11月.xlsx", "11月档口月度核算", stalls, exportCashFlow{}); err != nil {
+		t.Fatal(err)
+	}
+	book, err := excelize.OpenReader(bytes.NewReader(w.Body.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer book.Close()
+	const sheet = "档口月度核算"
+	for cell, want := range map[string]string{
+		"G5": "扣成本后全额", "G6": "扣成本后全额", "H5": "14026.97", "H6": "15338.55",
+		"K5": "0", "K6": "0", "H9": "29365.52", "J9": "1120", "K9": "48.75",
+	} {
+		value, err := book.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true})
+		if err != nil || value != want {
+			t.Fatalf("%s 得到 %q，期望 %q，错误=%v", cell, value, want, err)
+		}
+	}
+}
+
+func TestNovemberExportShowsProfitRoundingSeparately(t *testing.T) {
+	book := excelize.NewFile()
+	defer book.Close()
+	summary := response.StallSummary{
+		DistributableBalance: "100.03",
+		ProfitShares: []response.ProfitShare{
+			{Name: "甲", Rate: "80.00", Amount: "80.02"},
+			{Name: "乙", Rate: "10.00", Amount: "10.00"},
+			{Name: "丙", Rate: "10.00", Amount: "10.00"},
+		},
+	}
+	if err := appendLedgerProfitShareSheet(book, "2026-11", summary); err != nil {
+		t.Fatal(err)
+	}
+	for cell, want := range map[string]string{"C4": "80.02", "A7": "分配尾差", "C7": "0.01", "D7": "未计入个人"} {
+		if got, err := book.GetCellValue("当月盈亏分配", cell); err != nil || got != want {
+			t.Fatalf("%s 得到 %q，期望 %q，错误=%v", cell, got, want, err)
+		}
 	}
 }
 

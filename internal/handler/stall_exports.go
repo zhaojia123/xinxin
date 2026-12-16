@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -64,12 +65,17 @@ func (h *Handler) StallMonthlyExport(tokens *token.Manager) http.HandlerFunc {
 			return
 		}
 		month := mysql.NormalizeMonth(r.URL.Query().Get("month"))
-		stalls, _, err := h.Store.StallsWithTurnover(r.Context(), month, "")
+		stalls, summary, err := h.Store.StallsWithTurnover(r.Context(), month, "")
 		if err != nil {
 			fail(w, err, "档口月度核算导出失败")
 			return
 		}
-		if err := writeStallMonthlyXLSX(w, "档口月度核算_"+month+".xlsx", monthTitle(month)+"档口月度核算表", stalls); err != nil {
+		expenses, err := h.Store.MonthlyOperatingExpense(r.Context(), month)
+		if err != nil {
+			fail(w, err, "档口月度收支读取失败")
+			return
+		}
+		if err := writeStallMonthlyXLSX(w, "档口月度核算_"+month+".xlsx", monthTitle(month)+"档口月度核算表", stalls, monthlyCashFlow(summary, expenses)); err != nil {
 			fail(w, err, "档口月度核算导出失败")
 		}
 	}
@@ -109,6 +115,9 @@ func nonZeroAmount(value string) bool {
 // stallMonthlyExportCommissionRate 返回导出表中按总营业额实际计算的抽成比例。
 // 自营档口不在此表展示甲乙分成，统一显示 0。
 func stallMonthlyExportCommissionRate(item response.Stall) string {
+	if item.AfterCostCommission {
+		return "扣成本后全额"
+	}
 	if item.AllocationMode == "profit_share" {
 		return "0"
 	}
@@ -127,9 +136,9 @@ func exportPercentage(value float64) string {
 	return text + "%"
 }
 
-// stallMonthlyActualPayment 计算导出表的实际支付：自营档口按营业额扣食材和米油，其他档口使用实际需交付金额。
+// 11 月与页面共用实际交付，其他月份保留原签字表的自营结算方式。
 func stallMonthlyActualPayment(item response.Stall) float64 {
-	if item.AllocationMode == "profit_share" {
+	if item.AllocationMode == "profit_share" && item.Month != mysql.AfterCostCommissionMonth {
 		return exportAmount(item.TotalTurnover) - exportAmount(item.IngredientCostAmount) - exportAmount(item.RiceOilCostAmount)
 	}
 	return exportAmount(item.Remaining)
@@ -345,7 +354,7 @@ func writeExcelXLSXWithExtraSheet(w http.ResponseWriter, filename, title, sheetN
 }
 
 // appendLedgerProfitShareSheet 将当月参与方盈亏单列为工作表，保持台账流水明细不混入核算数据。
-func appendLedgerProfitShareSheet(file *excelize.File, month string, shares []response.ProfitShare) error {
+func appendLedgerProfitShareSheet(file *excelize.File, month string, summary response.StallSummary) error {
 	const sheetName = "当月盈亏分配"
 	if _, err := file.NewSheet(sheetName); err != nil {
 		return err
@@ -397,12 +406,14 @@ func appendLedgerProfitShareSheet(file *excelize.File, month string, shares []re
 			return err
 		}
 	}
-	for index, item := range shares {
+	unallocated := int64(math.Round(exportAmount(summary.DistributableBalance) * 100))
+	for index, item := range summary.ProfitShares {
 		row := index + 4
 		amount, label := exportAmount(item.Amount), "盈利分配"
 		if item.LossAmount != "" && item.LossAmount != "0.00" {
 			amount, label = -exportAmount(item.LossAmount), "亏损承担"
 		}
+		unallocated -= int64(math.Round(amount * 100))
 		if err := file.SetCellValue(sheetName, fmt.Sprintf("A%d", row), item.Name); err != nil {
 			return err
 		}
@@ -425,11 +436,26 @@ func appendLedgerProfitShareSheet(file *excelize.File, month string, shares []re
 			return err
 		}
 	}
+	// 单独列出按人取分产生的差额，不调整个人分配或生成台账流水。
+	if month == mysql.AfterCostCommissionMonth && unallocated != 0 {
+		row := strconv.Itoa(len(summary.ProfitShares) + 4)
+		label := "分配尾差"
+		if math.Abs(float64(unallocated)) > float64(len(summary.ProfitShares))/2 {
+			label = "分配差额待核对"
+		}
+		if err := file.SetSheetRow(sheetName, "A"+row, &[]any{label, "", float64(unallocated) / 100, "未计入个人"}); err != nil {
+			return err
+		}
+		if err := file.SetCellStyle(sheetName, "A"+row, "D"+row, textStyle); err != nil {
+			return err
+		}
+		return file.SetCellStyle(sheetName, "C"+row, "C"+row, moneyStyle)
+	}
 	return nil
 }
 
 // writeStallMonthlyXLSX 生成档口月度核算表，并保留自营档口的实际支付结算口径。
-func writeStallMonthlyXLSX(w http.ResponseWriter, filename, title string, stalls []response.Stall) error {
+func writeStallMonthlyXLSX(w http.ResponseWriter, filename, title string, stalls []response.Stall, cash exportCashFlow) error {
 	file := excelize.NewFile()
 	defer file.Close()
 	sheetName := "档口月度核算"
@@ -525,8 +551,12 @@ func writeStallMonthlyXLSX(w http.ResponseWriter, filename, title string, stalls
 
 	mergedPaymentStart, mergedPaymentEnd, mergedPayment := monthlyCombinedPaymentRows(stalls)
 	totals := stallMonthlyExportTotals(stalls)
+	november := len(stalls) > 0 && stalls[0].Month == mysql.AfterCostCommissionMonth
 	for index, item := range stalls {
 		excelRow := index + 4
+		if item.AllocationMode != "profit_share" && exportCents(item.Remaining) < 0 {
+			cash.receivableDetails = append(cash.receivableDetails, item.Name+" "+exportMoneyText(item.Remaining)+" 元")
+		}
 		values := []exportCell{
 			exportInteger(strconv.Itoa(item.Seq)), exportText(item.Name), exportText(item.ResponsibleName), exportNumber(item.SchoolCardAmount), exportNumber(item.HuilaimiAmount), exportNumber(item.TotalTurnover), exportText(stallMonthlyExportCommissionRate(item)), stallMonthlyExportCommissionCell(item), exportNumber(item.IngredientCostAmount), exportNumber(item.RiceOilCostAmount), exportNumber(mysql.Money(stallMonthlyActualPayment(item))), exportText(""), exportText(item.Remark),
 		}
@@ -539,7 +569,9 @@ func writeStallMonthlyXLSX(w http.ResponseWriter, filename, title string, stalls
 				return err
 			}
 			coordinate := fmt.Sprintf("%s%d", column, excelRow)
-			if cell.number && !cell.integer {
+			// 11 月金额写为数值，留存和自营米油仅作展示，不计入对外支付求和。
+			referenceOnly := item.AllocationMode == "profit_share" && (columnIndex == 9 || columnIndex == 10)
+			if cell.number && !cell.integer && (!november || referenceOnly) {
 				if err := file.SetCellStr(sheetName, coordinate, exportMoneyText(cell.value)); err != nil {
 					return err
 				}
@@ -593,13 +625,16 @@ func writeStallMonthlyXLSX(w http.ResponseWriter, filename, title string, stalls
 	totalValues := []exportCell{
 		exportText("合计"), exportText(""), exportText(""), exportNumber(mysql.Money(totals.schoolCard)), exportNumber(mysql.Money(totals.huilaimi)), exportNumber(mysql.Money(totals.turnover)), exportText(""), exportNumber(mysql.Money(totals.commission)), exportNumber(mysql.Money(totals.ingredient)), exportNumber(mysql.Money(totals.riceOil)), exportNumber(mysql.Money(totals.actualPayment)), exportText(""), exportText(""),
 	}
+	if november {
+		totalValues[12] = exportText("米油、实付仅合计非自营")
+	}
 	for index, cell := range totalValues {
 		column, err := excelize.ColumnNumberToName(index + 1)
 		if err != nil {
 			return err
 		}
 		coordinate := fmt.Sprintf("%s%d", column, totalRow)
-		if cell.number && !cell.integer {
+		if cell.number && !cell.integer && !november {
 			if err := file.SetCellStr(sheetName, coordinate, exportMoneyText(cell.value)); err != nil {
 				return err
 			}
@@ -628,6 +663,9 @@ func writeStallMonthlyXLSX(w http.ResponseWriter, filename, title string, stalls
 	if err := file.SetRowHeight(sheetName, totalRow, 30); err != nil {
 		return err
 	}
+	if err := writeCashFlowRow(file, sheetName, totalRow+1, cash, false); err != nil {
+		return err
+	}
 	if err := file.SetPanes(sheetName, &excelize.Panes{Freeze: true, Split: false, YSplit: 3, TopLeftCell: "A4", ActivePane: "bottomLeft"}); err != nil {
 		return err
 	}
@@ -653,6 +691,9 @@ func stallMonthlyExportTotals(stalls []response.Stall) stallMonthlyTotals {
 		totals.turnover += exportAmount(item.TotalTurnover)
 		totals.commission += stallMonthlyExportCommissionAmount(item)
 		totals.ingredient += exportAmount(item.IngredientCostAmount)
+		if item.Month == mysql.AfterCostCommissionMonth && item.AllocationMode == "profit_share" {
+			continue
+		}
 		totals.riceOil += exportAmount(item.RiceOilCostAmount)
 		totals.actualPayment += stallMonthlyActualPayment(item)
 	}

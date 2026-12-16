@@ -143,6 +143,67 @@ func TestCalculateOtherStallCostDeductsRemaining(t *testing.T) {
 	}
 }
 
+func TestNovemberAfterCostCommission(t *testing.T) {
+	tests := []struct {
+		no, card, huilaimi, food, riceOil, want string
+	}{
+		{"S03", "16590.50", "0", "1443.53", "1120", "14026.97"},
+		{"S04", "18576.00", "1335", "4572.45", "0", "15338.55"},
+	}
+	var commission, riceOil float64
+	for _, tc := range tests {
+		item := response.Stall{
+			StallNo: tc.no, Month: "2026-11", AllocationMode: "profit_share",
+			SchoolCardAmount: tc.card, HuilaimiAmount: tc.huilaimi,
+			IngredientCostAmount: tc.food, RiceOilCostAmount: tc.riceOil,
+			ManualOwnCommissionSet: true, ManualOwnCommission: "0.00",
+		}
+		calculateStall(&item, 0)
+		if !item.AfterCostCommission || item.AllocationMode != "custom" || item.CanManualOwnCommission ||
+			item.OwnCommission != tc.want || item.Remaining != "0.00" {
+			t.Fatalf("%s 的 11 月核算结果错误：%+v", tc.no, item)
+		}
+		commission += stallNumber(item.OwnCommission)
+		riceOil += stallNumber(item.RiceOilCostAmount)
+
+		// 再次计算需随输入变化，不沿用已保存的旧抽成。
+		item.FixedCommissionAmount = tc.want
+		item.SchoolCardAmount = Decimal(stallNumber(tc.card) + 10)
+		item.IngredientCostAmount = Decimal(stallNumber(tc.food) + 2)
+		item.RiceOilCostAmount = Decimal(stallNumber(tc.riceOil) + 3)
+		calculateStall(&item, 0)
+		if item.OwnCommission != Decimal(stallNumber(tc.want)+5) || item.Remaining != "0.00" {
+			t.Fatalf("%s 变更后抽成=%s，交付=%s", tc.no, item.OwnCommission, item.Remaining)
+		}
+		item.AdvertisingAmount, item.UniformAmount, item.CouponAmount = "4.00", "2.00", "1.00"
+		calculateStall(&item, 0)
+		if item.OwnCommission != tc.want || item.Remaining != "0.00" {
+			t.Fatalf("%s 费用调整后抽成=%s，交付=%s", tc.no, item.OwnCommission, item.Remaining)
+		}
+	}
+	summary := response.StallSummary{OtherStallCommission: Decimal(commission), OtherStallRiceOilCost: Decimal(riceOil)}
+	ApplyMonthlyOperatingExpense(&summary, response.StallMonthlyExpense{})
+	if summary.DistributableBalance != "30485.52" {
+		t.Fatalf("两档回加一次米油后应为 30485.52，实际=%s", summary.DistributableBalance)
+	}
+}
+
+func TestNovemberAfterCostCommissionScope(t *testing.T) {
+	for _, tc := range []struct{ month, no string }{
+		{"2026-10", "S03"}, {"2026-10", "S04"}, {"2026-12", "S03"}, {"2026-12", "S04"},
+		{"2025-11", "S03"}, {"2027-11", "S04"}, {"2026-11", "S02"}, {"2026-11", "S07"},
+	} {
+		item := response.Stall{
+			Month: tc.month, StallNo: tc.no, AllocationMode: "custom", TotalAmountRate: "25",
+			SchoolCardAmount: "100", CostAmount: "15", IngredientCostAmount: "10", RiceOilCostAmount: "5",
+		}
+		calculateStall(&item, 0)
+		if item.AfterCostCommission || item.OwnCommission != "25.00" || item.Remaining != "60.00" {
+			t.Fatalf("%s %s 原有规则被覆盖：%+v", tc.month, tc.no, item)
+		}
+	}
+}
+
 func TestCalculateStallAdjustsActualDeliveryByExtraCosts(t *testing.T) {
 	item := response.Stall{
 		AllocationMode:    "custom",

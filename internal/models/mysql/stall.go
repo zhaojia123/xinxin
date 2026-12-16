@@ -14,6 +14,9 @@ import (
 
 const defaultConradRate = 0.028
 
+// AfterCostCommissionMonth 限定两档扣成本后全额抽成和对应报表的生效月份。
+const AfterCostCommissionMonth = "2026-11"
+
 func stallNumber(value string) float64 {
 	n, _ := strconv.ParseFloat(strings.TrimSpace(value), 64)
 	return n
@@ -52,11 +55,25 @@ func hasStallAutomaticCommissionRule(item *response.Stall) bool {
 	}
 }
 
+func isDailyFreshFruit(item *response.Stall) bool {
+	return item.StallNo == "S01" || item.Name == "每日鲜果"
+}
+
+func isBurgerSeparateSettlement(item *response.Stall) bool {
+	return item.Month >= "2026-10" && (item.StallNo == "S08" || item.Name == "豪乐士汉堡")
+}
+
 // calculateStall 只按档口自身营业额、成本和规则计算；康莱德统一在月度汇总时扣除。
 func calculateStall(item *response.Stall, _ float64) {
 	card := stallNumber(item.SchoolCardAmount)
 	huilaimi := stallNumber(item.HuilaimiAmount)
 	total := card + huilaimi
+	// 仅这两档在 2026 年 11 月扣完食材、米油后全额抽成，不进入自营合计。
+	item.AfterCostCommission = item.Month == AfterCostCommissionMonth && (item.StallNo == "S03" || item.StallNo == "S04")
+	if item.AfterCostCommission {
+		item.AllocationMode = "custom"
+		item.CostAmount = stallCostTotal(item.IngredientCostAmount, item.RiceOilCostAmount)
+	}
 	cost := stallNumber(item.CostAmount)
 	if cost < 0 {
 		cost = 0
@@ -65,9 +82,17 @@ func calculateStall(item *response.Stall, _ float64) {
 	conrad := 0.0
 	net := total
 	availableAfterCost := net - cost
+	adjustDelivery := func(amount float64) float64 {
+		return amount - stallNumber(item.AdvertisingAmount) - stallNumber(item.UniformAmount) + stallNumber(item.CouponAmount)
+	}
 	jia, yi, rent, fixed, guaranteed, base, totalRate := 0.0, 0.0, stallNumber(item.MonthlyRent), stallNumber(item.FixedCommissionAmount), 0.0, 0.0, 0.0
 	own := 0.0
-	if item.AllocationMode == "profit_share" {
+	if item.AfterCostCommission {
+		// 先按普通档口结算，再将余额全额抽取，不沿用旧版保存的固定金额。
+		own = adjustDelivery(availableAfterCost)
+		rent, fixed = 0, 0
+		jia, yi = own*0.9, own*0.1
+	} else if item.AllocationMode == "profit_share" {
 		// 自营档口先扣自身成本、房租和固定扣减，再把剩余金额按甲乙固定比例分配。
 		own = availableAfterCost - rent - fixed
 		// 甲乙净额分成是全局固定规则，不使用历史档口中可变的比例。
@@ -86,11 +111,11 @@ func calculateStall(item *response.Stall, _ float64) {
 	}
 	// 非自营档口没有单独抽点规则时，默认将全部可计算额按甲乙分配；
 	// 当月手填金额视为该月覆盖规则，优先于默认全额分配。
-	canManualOwnCommission := item.AllocationMode == "custom" && !hasStallAutomaticCommissionRule(item)
+	canManualOwnCommission := item.AllocationMode == "custom" && !item.AfterCostCommission && !hasStallAutomaticCommissionRule(item)
 	if canManualOwnCommission {
 		own = net
 		// 汉堡十月起未设置抽成规则时不抽成。
-		if (item.StallNo == "S08" || item.Name == "豪乐士汉堡") && item.Month >= "2026-10" {
+		if isBurgerSeparateSettlement(item) {
 			own = 0
 		}
 		if item.ManualOwnCommissionSet {
@@ -114,6 +139,10 @@ func calculateStall(item *response.Stall, _ float64) {
 	item.BaseCommission = Decimal(base)
 	item.TotalRateCommission = Decimal(totalRate)
 	item.TotalCommission = Decimal(conrad + own)
+	if item.AfterCostCommission {
+		item.Remaining = "0.00"
+		return
+	}
 	remaining := availableAfterCost - own
 	if item.AllocationMode == "profit_share" {
 		// 自营档口的可分成利润也属于实际需交付金额的一部分，不能在交付列中被抵销。
@@ -121,16 +150,14 @@ func calculateStall(item *response.Stall, _ float64) {
 		remaining += own
 	}
 	// 每日鲜果按约定只以学校卡机与档口可分成利润结算，汇来米不进入交付金额。
-	if item.StallNo == "S01" || item.Name == "每日鲜果" {
+	if isDailyFreshFruit(item) {
 		remaining = card - own
 	}
 	// 汉堡从2026年10月起排除汇来米，保留原有成本和抽成扣减。
-	if (item.StallNo == "S08" || item.Name == "豪乐士汉堡") && item.Month >= "2026-10" {
+	if isBurgerSeparateSettlement(item) {
 		remaining -= huilaimi
 	}
-	// 广告和工装由档口自行承担，优惠券可抵扣应交金额；三项不进入档口可分成利润。
-	remaining = remaining - stallNumber(item.AdvertisingAmount) - stallNumber(item.UniformAmount) + stallNumber(item.CouponAmount)
-	item.Remaining = Decimal(remaining)
+	item.Remaining = Decimal(adjustDelivery(remaining))
 }
 
 // ApplyMonthlyOperatingExpense 按自营实际交付、其他档口抽成及各项费用计算当月盈亏后统一分配。
@@ -357,6 +384,9 @@ func (s *Store) StallsWithTurnover(ctx context.Context, month, keyword string) (
 		summary.StallCount++
 		summary.TotalCardTurnover = Decimal(stallNumber(summary.TotalCardTurnover) + stallNumber(item.SchoolCardAmount))
 		summary.TotalHuilaimi = Decimal(stallNumber(summary.TotalHuilaimi) + stallNumber(item.HuilaimiAmount))
+		if isDailyFreshFruit(&item) || isBurgerSeparateSettlement(&item) {
+			summary.SeparateHuilaimiAmount = Decimal(stallNumber(summary.SeparateHuilaimiAmount) + stallNumber(item.HuilaimiAmount))
+		}
 		summary.TotalTurnover = Decimal(stallNumber(summary.TotalTurnover) + stallNumber(item.TotalTurnover))
 		// 广告和工装费用按档口月度记录汇总，只参与本月盈亏，不改变档口可分成利润。
 		summary.TotalAdvertisingAmount = Decimal(stallNumber(summary.TotalAdvertisingAmount) + stallNumber(item.AdvertisingAmount))
