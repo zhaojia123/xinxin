@@ -63,6 +63,15 @@ func createdStatus(method string) int {
 func (h *Handler) AdminOptionsAPI(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
+		if r.URL.Query().Get("scope") == "ledger" {
+			options, err := h.Store.LedgerOptions(r.Context(), true)
+			if err != nil {
+				adminWriteError(w, err)
+				return
+			}
+			httpx.JSON(w, http.StatusOK, options)
+			return
+		}
 		v, err := h.Store.AdminOptions(r.Context())
 		if err != nil {
 			adminWriteError(w, err)

@@ -37,3 +37,18 @@
   </div>
 </aside>
 {{end}}
+
+{{define "finance-navigation"}}
+  <button type="button" class="mobile-menu" data-toggle-menu aria-expanded="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>好友记录
+  </button>
+  {{template "sidebar" .}}
+{{end}}
+
+{{define "period-switch"}}
+<div class="period-switch">
+  <button type="button" data-month-step="-1" aria-label="上个月"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+  <input type="month" name="month" aria-label="选择月份" data-month-navigate value="{{.}}" required>
+  <button type="button" data-month-step="1" aria-label="下个月"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+</div>
+{{end}}

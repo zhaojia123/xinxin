@@ -45,7 +45,19 @@ func (s *Store) MonthlyOperatingExpense(ctx context.Context, month string) (resp
 	}
 	v := response.StallMonthlyExpense{Month: month, WaterAmount: "0.00", ElectricityAmount: "0.00", SocialInsuranceAmount: "0.00", DisinfectionAmount: "0.00", PrivatePurchaseAmount: "0.00", AutomaticPayrollAmount: Decimal(automatic)}
 	var row monthlyExpenseRow
-	err = s.DB.QueryRowContext(ctx, `SELECT water_amount,electricity_amount,social_insurance_amount,disinfection_amount,private_purchase_amount,water_ledger_entry_id,electricity_ledger_entry_id,social_insurance_ledger_entry_id,disinfection_ledger_entry_id,private_purchase_ledger_entry_id,conrad_ledger_entry_id,card_income_ledger_entry_id,huilaimi_income_ledger_entry_id FROM stall_monthly_expenses WHERE expense_month=?`, month+"-01").Scan(&row.water, &row.electricity, &row.socialInsurance, &row.disinfection, &row.privatePurchase, &row.waterLedger, &row.electricityLedger, &row.socialInsuranceLedger, &row.disinfectionLedger, &row.privatePurchaseLedger, &row.conradLedger, &row.cardIncomeLedger, &row.huilaimiIncomeLedger)
+	// 整月费用和两组收支明细取自同一行，避免重复查询和读到不同版本。
+	err = s.DB.QueryRowContext(ctx, `SELECT water_amount,electricity_amount,social_insurance_amount,
+		disinfection_amount,private_purchase_amount,water_ledger_entry_id,electricity_ledger_entry_id,
+		social_insurance_ledger_entry_id,disinfection_ledger_entry_id,private_purchase_ledger_entry_id,
+		conrad_ledger_entry_id,card_income_ledger_entry_id,huilaimi_income_ledger_entry_id,
+		COALESCE(special_expenses_json,''),COALESCE(special_receipts_json,''),special_subsidy_amount,
+		special_subsidy_remark,special_receipt_remark,special_receipt_amount,insurance_amount,school_fine_amount
+		FROM stall_monthly_expenses WHERE expense_month=?`, month+"-01").Scan(
+		&row.water, &row.electricity, &row.socialInsurance, &row.disinfection, &row.privatePurchase,
+		&row.waterLedger, &row.electricityLedger, &row.socialInsuranceLedger, &row.disinfectionLedger,
+		&row.privatePurchaseLedger, &row.conradLedger, &row.cardIncomeLedger, &row.huilaimiIncomeLedger,
+		&v.SpecialExpensesJSON, &v.SpecialReceiptsJSON, &v.SpecialSubsidyAmount, &v.SpecialSubsidyRemark,
+		&v.SpecialReceiptRemark, &v.SpecialReceiptAmount, &v.InsuranceAmount, &v.SchoolFineAmount)
 	if errors.Is(err, sql.ErrNoRows) {
 		v.PayrollAmount, v.TotalAmount = Decimal(automatic), Decimal(automatic)
 		return v, nil
@@ -53,19 +65,10 @@ func (s *Store) MonthlyOperatingExpense(ctx context.Context, month string) (resp
 	if err != nil {
 		return response.StallMonthlyExpense{}, apperror.Wrap(err, "读取当月经营支出失败")
 	}
-	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(special_expenses_json,'') FROM stall_monthly_expenses WHERE expense_month=?`, month+"-01").Scan(&v.SpecialExpensesJSON); err != nil {
-		return v, err
-	}
 	v.WaterAmount, v.ElectricityAmount = Decimal(row.water), Decimal(row.electricity)
-	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(special_receipts_json,'') FROM stall_monthly_expenses WHERE expense_month=?`, month+"-01").Scan(&v.SpecialReceiptsJSON); err != nil {
-		return v, err
-	}
 	v.SocialInsuranceAmount, v.DisinfectionAmount, v.PrivatePurchaseAmount = Decimal(row.socialInsurance), Decimal(row.disinfection), Decimal(row.privatePurchase)
-	// 人工成本始终取工资明细的实发合计，避免旧版月度手工覆盖掩盖临时工工资。
+	// 人工成本始终取工资明细，含临时工与特殊员工。
 	v.PayrollAmount = Decimal(automatic)
-	if err := s.DB.QueryRowContext(ctx, `SELECT special_subsidy_amount,special_subsidy_remark,special_receipt_remark,special_receipt_amount,insurance_amount,school_fine_amount FROM stall_monthly_expenses WHERE expense_month=?`, month+"-01").Scan(&v.SpecialSubsidyAmount, &v.SpecialSubsidyRemark, &v.SpecialReceiptRemark, &v.SpecialReceiptAmount, &v.InsuranceAmount, &v.SchoolFineAmount); err != nil {
-		return v, err
-	}
 	v.TotalAmount = Decimal(row.water + row.electricity + row.socialInsurance + row.disinfection + row.privatePurchase + stallNumber(v.PayrollAmount))
 	v.LedgerPosted = row.waterLedger.Valid || row.electricityLedger.Valid || row.socialInsuranceLedger.Valid || row.disinfectionLedger.Valid || row.privatePurchaseLedger.Valid || row.conradLedger.Valid || row.cardIncomeLedger.Valid || row.huilaimiIncomeLedger.Valid
 	v.TotalAmount = Decimal(stallNumber(v.TotalAmount) + stallNumber(v.InsuranceAmount) + stallNumber(v.SchoolFineAmount) + stallNumber(v.SpecialSubsidyAmount))

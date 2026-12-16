@@ -1,4 +1,18 @@
 document.addEventListener("DOMContentLoaded", () => {
+  const menu = document.querySelector("[data-toggle-menu]");
+  menu?.addEventListener("click", () => menu.setAttribute("aria-expanded", menu.getAttribute("aria-expanded") !== "true"));
+  const period = document.querySelector(".period-switch");
+  period?.addEventListener("click", event => {
+    const step = event.target.closest("[data-month-step]");
+    if (!step) return;
+    const input = period.querySelector("[data-month-navigate]");
+    input.stepUp(Number(step.dataset.monthStep));
+    input.dispatchEvent(new Event("change", {bubbles: true}));
+  });
+
+  const ledgerFilters = document.querySelector("[data-ledger-filters]");
+  ledgerFilters?.addEventListener("change", () => ledgerFilters.requestSubmit());
+
   const toast = document.querySelector(".demo-toast");
   let timer;
   const showMessage = (message) => {
@@ -63,6 +77,7 @@ document.addEventListener("DOMContentLoaded", () => {
     link.dataset.downloading = "true";
     link.setAttribute("aria-disabled", "true");
     try {
+      await link.closest("[data-stalls-page]")?.settlement?.flush();
       await downloadBrowserFile(link.href, link.dataset.downloadName || "导出文件.xlsx");
     } catch (error) {
       showMessage(error.message);
@@ -76,7 +91,6 @@ document.addEventListener("DOMContentLoaded", () => {
     button.addEventListener("click", async () => {
       const exportRoutes = {
         "导出员工表": ["/admin/employees/export", "员工档案.xlsx"],
-        "导出台账": [`/admin/ledger/export${window.location.search}`, "台账流水.xlsx"],
         "导出异动记录": [`/admin/changes/export${window.location.search}`, "人事异动记录.xlsx"],
         "导出调薪记录": [`/admin/salary-adjustments/export${window.location.search}`, "调薪记录.xlsx"],
         "导出操作日志": ["/admin/audit-logs/export", "操作日志.xlsx"]
@@ -183,7 +197,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!response.ok) throw new Error(data.error || "操作失败，请稍后重试");
     return data;
   };
-  const loadAdminOptions = async () => adminOptions || (adminOptions = await fetchJSON("/api/admin/options"));
+  const loadAdminOptions = async () => {
+    const url = location.pathname === "/admin/ledger" ? "/api/admin/options?scope=ledger" : "/api/admin/options";
+    return adminOptions || (adminOptions = await fetchJSON(url));
+  };
   const askValue = ({ title, label, type = "text", value = "" }) => new Promise(resolve => {
     const overlay = document.createElement("div");
     overlay.className = "record-prompt";
@@ -421,10 +438,10 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   const openRecordDialog = async (kind, id = 0, defaults = {}, readonly = false) => {
     try {
-      await loadAdminOptions();
       const schema = schemas[kind];
-      let data = {...defaults};
-      if (id) data = await fetchJSON(`${recordEndpoints[kind]}?id=${id}`);
+      const [, data] = await Promise.all([
+        loadAdminOptions(), id ? fetchJSON(`${recordEndpoints[kind]}?id=${id}`) : {...defaults}
+      ]);
       if (kind === "attendance" && data.employee_id) {
         data.employee_ids = [data.employee_id];
         data.occurred_ons = data.occurred_on ? [data.occurred_on] : [];
@@ -1369,7 +1386,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   if (pagePath === "/admin/stalls" || pagePath === "/admin/stalls/monthly") {
     const root = document.querySelector("[data-stalls-page]");
-    const month = () => root?.querySelector('input[name="month"]')?.value || today().slice(0, 7);
+    const month = () => root?.dataset.month || today().slice(0, 7);
     const closeDialog = overlay => overlay.remove();
     const openStallDialog = (data = {}, monthly = false) => {
       const edit = Boolean(data.id);
@@ -1389,7 +1406,7 @@ document.addEventListener("DOMContentLoaded", () => {
       overlay.querySelector("form").addEventListener("submit", async event => {
         event.preventDefault();
         const form = event.currentTarget; const submit = form.querySelector("button[type=submit]"); submit.disabled = true;
-        try { const values = Object.fromEntries(new FormData(form).entries()); if (monthly) { values.stall_id = Number(data.id); await fetchJSON("/api/admin/stall-monthly-rules", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(values)}); } else { await fetchJSON(`/api/admin/stalls${edit ? `?id=${data.id}` : ""}`, {method: edit ? "PUT" : "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(values)}); } window.location.reload(); }
+        try { await root.settlement?.flush(); const values = Object.fromEntries(new FormData(form).entries()); if (monthly) { values.stall_id = Number(data.id); await fetchJSON("/api/admin/stall-monthly-rules", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(values)}); } else { await fetchJSON(`/api/admin/stalls${edit ? `?id=${data.id}` : ""}`, {method: edit ? "PUT" : "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(values)}); } window.location.reload(); }
         catch (error) { form.querySelector(".record-dialog-error").textContent = error.message; submit.disabled = false; }
       });
     };
@@ -1397,83 +1414,32 @@ document.addEventListener("DOMContentLoaded", () => {
       const edit = Number(data.turnoverId) > 0; const overlay = document.createElement("div"); overlay.className = "record-dialog";
       overlay.innerHTML = `<div class="record-dialog-card"><div class="record-dialog-head"><div><small>${escapeHTML(data.stallName || "档口")}</small><h2>录入${escapeHTML(data.month || month())}营业额</h2></div><button type="button" data-close-dialog>×</button></div><form class="record-dialog-form"><div class="record-form-grid"><label>月份 *<input name="month" type="month" required value="${escapeHTML(data.month || month())}"></label><label>学校卡机营业额<input name="card_amount" type="number" min="0" step="0.01" value="${escapeHTML(data.card || "0")}"></label><label>汇来米营业额<input name="huilaimi_amount" type="number" min="0" step="0.01" value="${escapeHTML(data.huilaimi || "0")}"></label><label>保底金额基数<input name="guaranteed_amount" type="number" min="0" step="0.01" value="${escapeHTML(data.guaranteed || "0")}"></label><label>手动我方抽成<input name="manual_own_commission" type="number" min="0" step="0.01" value="${escapeHTML(data.manualOwn || "")}" placeholder="未配规则时可填写，留空恢复算法"></label><label class="span-2">备注（选填）<textarea name="remark" maxlength="500"></textarea></label></div><input name="cost_amount" type="hidden" value="0"><div class="notice-card compact-notice"><span>算</span><div><strong>本月总营业额 = 学校卡机 + 汇来米</strong><p>三个自营档口的成本请在“档口成本”统一登记；康莱德只按学校卡机计算。</p></div></div><div class="record-dialog-error" role="alert"></div><div class="form-actions"><button type="button" class="ghost-button" data-close-dialog>取消</button><button type="submit" class="primary-button">保存营业额</button></div></form></div>`;
       document.body.appendChild(overlay); const close = () => overlay.remove(); overlay.querySelectorAll("[data-close-dialog]").forEach(button => button.addEventListener("click", close)); overlay.addEventListener("click", event => { if (event.target === overlay) close(); });
-      overlay.querySelector("form").addEventListener("submit", async event => { event.preventDefault(); const form = event.currentTarget; const submit = form.querySelector("button[type=submit]"); submit.disabled = true; try { const values = Object.fromEntries(new FormData(form).entries()); values.stall_id = Number(data.stallId); await fetchJSON(`/api/admin/stall-turnovers${edit ? `?id=${data.turnoverId}` : ""}`, {method: edit ? "PUT" : "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(values)}); window.location.reload(); } catch (error) { form.querySelector(".record-dialog-error").textContent = error.message; submit.disabled = false; } });
+      overlay.querySelector("form").addEventListener("submit", async event => { event.preventDefault(); const form = event.currentTarget; const submit = form.querySelector("button[type=submit]"); submit.disabled = true; try { await root.settlement?.flush(); const values = Object.fromEntries(new FormData(form).entries()); values.stall_id = Number(data.stallId); await fetchJSON(`/api/admin/stall-turnovers${edit ? `?id=${data.turnoverId}` : ""}`, {method: edit ? "PUT" : "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(values)}); window.location.reload(); } catch (error) { form.querySelector(".record-dialog-error").textContent = error.message; submit.disabled = false; } });
     };
-    document.querySelector("[data-open-profit-settings]")?.addEventListener("click", () => {
+    root?.addEventListener("click", event => {
+      if (!event.target.closest("[data-open-profit-settings]")) return;
       const root = document.querySelector("[data-stall-monthly-expenses]");
       const currentMonth = root?.dataset.month || month();
       const profitSettings = document.querySelector("[data-profit-share-settings]");
       if (!profitSettings) return;
       const placeholder = document.createComment("利润分成设置占位");
       profitSettings.before(placeholder);
-      const currentRate = document.querySelector(".stall-table-v2 thead")?.textContent.match(/卡机([\d.]+)%/)?.[1] || "2.80";
+      const currentRate = root.dataset.conradRate || "2.80";
       const overlay = document.createElement("div"); overlay.className = "record-dialog";
-      overlay.innerHTML = `<div class="record-dialog-card profit-settings-dialog"><div class="record-dialog-head"><div><small>公共规则自动用于未单独设置的月份</small><h2>利润分成与康莱德抽点</h2></div><button type="button" data-close-dialog>×</button></div><form class="record-dialog-form profit-settings-form" data-conrad-settings-form><div class="record-form-grid"><label>核算月份<input name="month" type="month" value="${escapeHTML(currentMonth)}" readonly></label><label>康莱德卡机抽点比例（%）<input name="conrad_rate" type="number" min="0" max="100" step="0.01" required value="${escapeHTML(currentRate)}"><small>康莱德按月单独保存，只扣学校卡机；例如 2.8 表示卡机营业额的 2.8%</small></label><input name="canteen_name" type="hidden" value="厦门理工知行二食堂"><input name="remark" type="hidden" value=""></div><div class="record-dialog-error" role="alert"></div><div class="form-actions profit-settings-actions"><button class="primary-button" type="submit">保存本月康莱德抽点</button></div></form><div data-profit-settings-slot></div></div>`;
+      overlay.innerHTML = `<div class="record-dialog-card profit-settings-dialog"><div class="record-dialog-head"><div><small>公共规则自动用于未单独设置的月份</small><h2>利润分成与康莱德抽点</h2></div><button type="button" data-close-dialog>×</button></div><form class="record-dialog-form profit-settings-form" data-conrad-settings-form><div class="record-form-grid"><label>核算月份<input name="month" type="month" value="${escapeHTML(currentMonth)}" readonly></label><label>康莱德卡机抽点比例（%）<input name="conrad_rate" type="number" min="0" max="100" step="0.01" required value="${escapeHTML(currentRate)}"><small>康莱德按月单独保存，只扣学校卡机；例如 2.8 表示卡机营业额的 2.8%</small></label><input name="canteen_name" type="hidden" value="${escapeHTML(root.dataset.canteen)}"><input name="remark" type="hidden" value="${escapeHTML(root.dataset.settingsRemark)}"></div><div class="record-dialog-error" role="alert"></div><div class="form-actions profit-settings-actions"><button class="primary-button" type="submit">保存本月康莱德抽点</button></div></form><div data-profit-settings-slot></div></div>`;
       document.body.appendChild(overlay);
       const settingsSlot = overlay.querySelector("[data-profit-settings-slot]");
       profitSettings.hidden = false;
       settingsSlot.appendChild(profitSettings);
-      const close = () => { placeholder.before(profitSettings); profitSettings.hidden = true; overlay.remove(); };
+      const close = () => { placeholder.replaceWith(profitSettings); profitSettings.hidden = true; overlay.remove(); };
       overlay.querySelectorAll("[data-close-dialog]").forEach(button => button.addEventListener("click", close));
       overlay.addEventListener("click", event => { if (event.target === overlay) close(); });
       overlay.querySelector("[data-conrad-settings-form]").addEventListener("submit", async event => {
         event.preventDefault(); const form = event.currentTarget; const button = form.querySelector("button[type=submit]"); button.disabled = true;
-        try { const values = Object.fromEntries(new FormData(form).entries()); await fetchJSON("/api/admin/stall-settings", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(values)}); showMessage("康莱德当月卡机抽点比例已保存"); window.location.reload(); }
+        try { await root.closest("[data-stalls-page]").settlement.flush(); const values = Object.fromEntries(new FormData(form).entries()); await fetchJSON("/api/admin/stall-settings", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(values)}); showMessage("康莱德当月卡机抽点比例已保存"); window.location.reload(); }
         catch (error) { form.querySelector(".record-dialog-error").textContent = error.message; button.disabled = false; }
       });
     });
-    const inlineTurnoverHTML = value => `<strong>¥${value || "0.00"}</strong><small>点击修改</small>`;
-    const updateCalculatedRow = (row, item) => {
-	  // 保存档口数据后同步服务端汇总，避免盈亏和合计停留在修改前。
-	  const refreshSummary = async () => {
-	    const response = await fetch(window.location.href, {cache: "no-store"});
-	    if (!response.ok) throw new Error("核算汇总刷新失败，请刷新页面");
-	    const doc = new DOMParser().parseFromString(await response.text(), "text/html");
-	    [".monthly-expense-metrics", "[data-stall-monthly-expenses] > .table-header", ".stall-table-v2 tfoot"].forEach(selector => {
-	      const current = document.querySelector(selector);
-	      const updated = doc.querySelector(selector);
-	      if (current && updated) current.replaceWith(updated);
-	    });
-	  };
-	  refreshSummary().catch(error => showMessage(error.message));
-      // 大众快餐与自选餐使用跨行合计，保存后刷新以保证两档合计同步。
-      if (row.dataset.stallNo === "S05" || row.dataset.stallNo === "S06") { window.location.reload(); return; }
-      const money = value => `¥${value || "0.00"}`;
-      const cells = row.cells;
-      cells[3].innerHTML = inlineTurnoverHTML(item.school_card_amount);
-      cells[4].innerHTML = inlineTurnoverHTML(item.huilaimi_amount);
-      cells[5].innerHTML = `<strong>${money(item.total_turnover)}</strong>`;
-      cells[6].innerHTML = `${money(item.ingredient_cost_amount)}<small class="cell-subtitle">成本页维护</small>`;
-      cells[7].innerHTML = `${money(item.rice_oil_cost_amount)}<small class="cell-subtitle">余额扣减</small>`;
-      [[8, "advertising_amount"], [9, "uniform_amount"], [10, "coupon_amount"]].forEach(([index, field]) => {
-        cells[index].dataset.inlineExtraCostValue = item[field] || "0.00";
-        cells[index].innerHTML = inlineTurnoverHTML(item[field]);
-      });
-      cells[12].textContent = money(item.remaining);
-      cells[11].innerHTML = `<strong>${money(item.allocation_mode === "profit_share" ? item.remaining : item.own_commission)}</strong>`;
-      const turnoverButton = cells[13].querySelector("[data-turnover-edit]");
-      if (turnoverButton) {
-        turnoverButton.dataset.turnoverId = item.turnover_id || "";
-        turnoverButton.dataset.month = item.month || "";
-        turnoverButton.dataset.card = item.school_card_amount || "0.00";
-        turnoverButton.dataset.huilaimi = item.huilaimi_amount || "0.00";
-        turnoverButton.dataset.cost = item.cost_amount || "0.00";
-        turnoverButton.dataset.guaranteed = item.guaranteed_amount || "0.00";
-        turnoverButton.dataset.manualOwn = item.manual_own_commission_set ? item.manual_own_commission || "0.00" : "";
-      }
-    };
-    document.querySelector("[data-stalls-recalculate-all]")?.addEventListener("click", () => {
-      const url = new URL(window.location.href);
-      url.searchParams.set("month", month());
-      window.location.href = url.toString();
-    });
-    document.querySelectorAll("[data-month-navigate]").forEach(monthInput => monthInput.addEventListener("change", event => {
-      const value = event.currentTarget.value;
-      if (!value) return;
-      const url = new URL(window.location.href);
-      url.searchParams.set("month", value);
-      window.location.href = url.toString();
-    }));
     const startInlineEdit = (cell, value, save, afterSave) => {
       if (cell.dataset.inlineEditing === "true") return;
       cell.dataset.inlineEditing = "true";
@@ -1487,12 +1453,19 @@ document.addEventListener("DOMContentLoaded", () => {
       const finish = async commit => {
         if (finished) return;
         finished = true;
-        if (!commit) { cell.innerHTML = originalHTML; delete cell.dataset.inlineEditing; return; }
+        if (commit && !input.checkValidity()) {
+          showMessage("请输入非负金额，最多保留两位小数");
+          commit = false;
+        }
+        if (!commit || input.value === String(value)) { cell.innerHTML = originalHTML; delete cell.dataset.inlineEditing; return; }
         input.disabled = true;
         try {
-          await save(input.value);
-          if (afterSave) await afterSave();
-          else cell.innerHTML = originalHTML;
+          if (root.settlement) {
+            await root.settlement.update(() => save(input.value), cell);
+          } else {
+            await save(input.value);
+            if (afterSave) await afterSave();
+          }
           delete cell.dataset.inlineEditing;
           showMessage("已保存并重算当前档口");
         } catch (error) {
@@ -1507,7 +1480,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelector("[data-stall-add]")?.addEventListener("click", () => openStallDialog());
     root?.addEventListener("keydown", event => {
       const cell = event.target.closest("[data-inline-turnover-field], [data-inline-master-field], [data-inline-extra-cost-field]");
-      if (!cell || (event.key !== "Enter" && event.key !== " ")) return;
+      if (!cell || event.target !== cell || (event.key !== "Enter" && event.key !== " ")) return;
       event.preventDefault();
       cell.click();
     });
@@ -1524,39 +1497,39 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
       const extraCostCell = event.target.closest("[data-inline-extra-cost-field]");
-      if (extraCostCell && pagePath === "/admin/stalls/monthly") {
+      if (extraCostCell && root.settlement) {
         const field = extraCostCell.dataset.inlineExtraCostField;
         startInlineEdit(extraCostCell, extraCostCell.dataset.inlineExtraCostValue || "0", async value => {
           await fetchJSON("/api/admin/stall-monthly-extra-costs", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({stall_id:Number(row.dataset.id), month:month(), field, amount:value})});
-        }, async () => {
-          const data = await fetchJSON(`/api/admin/stalls?id=${encodeURIComponent(row.dataset.id)}&month=${encodeURIComponent(month())}`);
-          updateCalculatedRow(row, data.stall);
         });
         return;
       }
       const turnoverCell = event.target.closest("[data-inline-turnover-field]");
-      if (turnoverCell && pagePath === "/admin/stalls/monthly") {
+      if (turnoverCell && root.settlement) {
         const field = turnoverCell.dataset.inlineTurnoverField;
-        const button = row.querySelector("[data-turnover-edit]");
-        const values = {stall_id: Number(row.dataset.id), month: month(), card_amount: button?.dataset.card || "0", huilaimi_amount: button?.dataset.huilaimi || "0", cost_amount: "0", guaranteed_amount: button?.dataset.guaranteed || "0", manual_own_commission: button?.dataset.manualOwn || "", school_amount: button?.dataset.card || "0", remark: ""};
-        startInlineEdit(turnoverCell, values[field], async value => { values[field] = value; if (field === "card_amount") values.school_amount = value; const turnoverID = Number(button?.dataset.turnoverId || 0); await fetchJSON(`/api/admin/stall-turnovers${turnoverID > 0 ? `?id=${turnoverID}` : ""}`, {method: turnoverID > 0 ? "PUT" : "POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(values)}); }, async () => {
-          const data = await fetchJSON(`/api/admin/stalls?id=${encodeURIComponent(row.dataset.id)}&month=${encodeURIComponent(month())}`);
-          updateCalculatedRow(row, data.stall);
+        const current = () => row.querySelector("[data-turnover-edit]").dataset;
+        startInlineEdit(turnoverCell, (field === "card_amount" ? current().card : current().huilaimi) || "0", async value => {
+          // 排到当前修改时再取另一列最新值，避免快速连改时互相覆盖。
+          const data = current();
+          const values = {
+            stall_id: Number(row.dataset.id), month: month(), card_amount: data.card || "0",
+            huilaimi_amount: data.huilaimi || "0", cost_amount: "0", guaranteed_amount: data.guaranteed || "0",
+            manual_own_commission: data.manualOwn || "", remark: "", [field]: value
+          };
+          const edit = Number(data.turnoverId) > 0;
+          await fetchJSON(`/api/admin/stall-turnovers${edit ? `?id=${data.turnoverId}` : ""}`, {
+            method: edit ? "PUT" : "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(values)
+          });
         });
         return;
       }
       if (event.target.closest("[data-stall-edit]")) openStallDialog(row.dataset, pagePath === "/admin/stalls/monthly");
-      const calculateButton = event.target.closest("[data-stall-calculate]");
-      if (calculateButton) {
-        calculateButton.disabled = true;
+      if (event.target.closest("[data-turnover-edit]")) {
         try {
-          const data = await fetchJSON(`/api/admin/stalls?id=${encodeURIComponent(row.dataset.id)}&month=${encodeURIComponent(month())}`);
-          updateCalculatedRow(row, data.stall);
-          showMessage(`${row.dataset.name || "当前档口"}已重新计算`);
+          await root.settlement?.flush();
+          openTurnoverDialog(row.querySelector("[data-turnover-edit]").dataset);
         } catch (error) { showMessage(error.message); }
-        finally { calculateButton.disabled = false; }
       }
-      if (event.target.closest("[data-turnover-edit]")) openTurnoverDialog(event.target.closest("[data-turnover-edit]").dataset);
       const deleteButton = event.target.closest("[data-stall-delete]"); if (deleteButton && await askConfirm({title:"删除档口", message:"删除后档口及其营业额不再出现在列表中，确定继续吗？"})) { try { await fetchJSON(`/api/admin/stalls?id=${row.dataset.id}`, {method:"DELETE"}); window.location.reload(); } catch (error) { showMessage(error.message); } }
     });
   }
@@ -1629,25 +1602,6 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     };
     date?.addEventListener("change", apply); module?.addEventListener("change", apply); search?.addEventListener("input", apply);
-  }
-  if (pagePath === "/admin/ledger" && pageTable) {
-    const toolbar = document.querySelector(".table-card .table-toolbar");
-    const search = toolbar.querySelector(".search-box input");
-    const range = addNumberRange(toolbar, "金额最低", "金额最高");
-    const apply = () => {
-      const keyword = (search?.value || "").trim().toLowerCase();
-      const min = Number(range.min.value || "-Infinity");
-      const max = Number(range.max.value || "Infinity");
-      pageTable.querySelectorAll("tbody tr").forEach(row => {
-        if (row.querySelector(".empty-cell")) return;
-        const text = row.textContent.toLowerCase();
-        const income = Number((row.cells[7]?.textContent || "").replace(/[^0-9.-]/g, ""));
-        const expense = Number((row.cells[8]?.textContent || "").replace(/[^0-9.-]/g, ""));
-        const amount = Number.isNaN(income) ? expense : income;
-        row.hidden = (keyword && !text.includes(keyword)) || (!Number.isNaN(amount) && (amount < min || amount > max));
-      });
-    };
-    search?.addEventListener("input", apply); range.min.addEventListener("input", apply); range.max.addEventListener("input", apply);
   }
   if (pagePath === "/admin/work-logs") {
     const root = document.querySelector("[data-work-logs-page]");

@@ -1,9 +1,12 @@
 package handler
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 
 	"friends-records/api/response"
+	"friends-records/webassets"
 )
 
 func TestBuildSupplierCostMatrixCalculatesRowAndColumnTotals(t *testing.T) {
@@ -47,5 +50,35 @@ func TestBuildSupplierCostMatrixExcludesRiceOilReferenceFromTotals(t *testing.T)
 	}
 	if !rows[1].ReferenceOnly || rows[1].Cells[0].TotalAmount != "2.00" || rows[1].Cells[1].TotalAmount != "3.00" {
 		t.Fatalf("米油领用明细应保留展示：%+v", rows[1])
+	}
+}
+
+func TestSettlementResultsTemplate(t *testing.T) {
+	tpl, err := webassets.Templates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := StallMonthlyPageData{Month: "2026-11", Keyword: "S15", ActiveMenu: "stall-monthly",
+		Summary: response.StallSummary{DistributableBalance: "12345.67", TableTotals: response.StallTableTotals{Remaining: "-48.40"}},
+		Stalls:  []response.Stall{{ID: 15, StallNo: "S15", Remaining: "-48.40"}},
+	}
+	var out bytes.Buffer
+	if err := tpl.ExecuteTemplate(&out, "settlement-results", data); err != nil {
+		t.Fatal(err)
+	}
+	result := out.String()
+	if !strings.Contains(result, "¥12,345.67") || !strings.Contains(result, "筛选小计") || strings.Count(result, "-48.40") != 2 || strings.Contains(result, "<form") {
+		t.Error("局部刷新应只包含整月汇总与筛选明细，并保留负交付金额")
+	}
+	for _, posted := range []bool{false, true} {
+		out.Reset()
+		data.Expenses.LedgerPosted = posted
+		if err := tpl.ExecuteTemplate(&out, "stall_settlement.html", data); err != nil {
+			t.Fatal(err)
+		}
+		page := out.String()
+		if strings.Contains(page, "立即保存") || strings.Contains(page, "data-post-monthly-expenses") == posted || strings.Contains(page, "data-revoke-monthly-expenses") != posted {
+			t.Errorf("经营收支操作与入账状态不符，已入账=%t", posted)
+		}
 	}
 }

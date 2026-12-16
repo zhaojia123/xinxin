@@ -191,16 +191,21 @@ type MiniOption struct {
 	DisplayName  string `json:"display_name"`
 }
 
+const departmentOptionsQuery = `SELECT id,name,'',0,'','' FROM departments WHERE enabled=1 AND active=1 ORDER BY sort_order,id`
+
+// 小程序只返回部门与岗位，账务选项仅供后台使用。
 func (s *Store) MiniOptions(ctx context.Context) (map[string][]MiniOption, error) {
+	return s.readOptions(ctx, map[string]string{
+		"departments": departmentOptionsQuery,
+		"positions":   `SELECT p.id,p.name,'',p.department_id,'','' FROM positions p JOIN departments d ON d.id=p.department_id WHERE p.enabled=1 AND d.enabled=1 AND p.active=1 AND d.active=1 ORDER BY p.sort_order,p.id`,
+	})
+}
+
+func (s *Store) readOptions(ctx context.Context, queries map[string]string) (map[string][]MiniOption, error) {
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	result := map[string][]MiniOption{}
-	queries := map[string]string{
-		// 小程序只录入员工资料，因此仅返回部门和岗位，避免暴露经营账户与收支分类。
-		"departments": `SELECT id,name,'',0,'','' FROM departments WHERE enabled=1 AND active=1 ORDER BY sort_order,id`,
-		"positions":   `SELECT p.id,p.name,'',p.department_id,'','' FROM positions p JOIN departments d ON d.id=p.department_id WHERE p.enabled=1 AND d.enabled=1 AND p.active=1 AND d.active=1 ORDER BY p.sort_order,p.id`,
-	}
+	result := make(map[string][]MiniOption, len(queries))
 	for key, query := range queries {
 		rows, err := s.DB.QueryContext(ctx, query)
 		if err != nil {

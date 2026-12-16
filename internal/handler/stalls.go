@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"friends-records/api/request"
@@ -142,7 +143,7 @@ func (h *Handler) StallsMonthlyPage(w http.ResponseWriter, r *http.Request) {
 	if _, err := time.Parse("2006-01", month); err != nil {
 		month = time.Now().AddDate(0, -1, 0).Format("2006-01")
 	}
-	keyword := r.URL.Query().Get("q")
+	keyword := strings.TrimSpace(r.URL.Query().Get("q"))
 	items, summary, err := h.Store.StallsWithTurnover(r.Context(), month, keyword)
 	if err != nil {
 		fail(w, err, "档口月度数据读取失败")
@@ -168,7 +169,11 @@ func (h *Handler) StallsMonthlyPage(w http.ResponseWriter, r *http.Request) {
 	expenses.ConradAmount = summary.ConradCommission
 	expenses.CardIncomeAmount = summary.TotalCardTurnover
 	expenses.HuilaimiIncomeAmount = summary.TotalHuilaimi
-	h.render(w, "stall_settlement.html", StallMonthlyPageData{ActiveMenu: "stall-monthly", Month: month, Keyword: keyword, Stalls: items, Summary: summary, Settings: settings, Expenses: expenses, ProfitShares: summary.ProfitShares, HasMonthlyProfitShareOverride: hasMonthlyProfitShareOverride})
+	page := "stall_settlement.html"
+	if r.URL.Query().Get("partial") == "results" {
+		page = "settlement-results"
+	}
+	h.render(w, page, StallMonthlyPageData{ActiveMenu: "stall-monthly", Month: month, Keyword: keyword, Stalls: items, Summary: summary, Settings: settings, Expenses: expenses, ProfitShares: summary.ProfitShares, HasMonthlyProfitShareOverride: hasMonthlyProfitShareOverride})
 }
 
 // StallCostsPage 按档口展示成本汇总，供货商拆分仅在供货商对账页维护。

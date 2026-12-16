@@ -6,6 +6,53 @@ import (
 	"friends-records/api/response"
 )
 
+func TestMonthlyStallRows(t *testing.T) {
+	stalls := []response.Stall{
+		{StallNo: "S05", Name: "大众快餐", AllocationMode: "profit_share", TotalTurnover: "100.11", IngredientCostAmount: "20.00", RiceOilCostAmount: "4.00", AdvertisingAmount: "1.00", CouponAmount: "2.00", OwnCommission: "81.11", Remaining: "81.11"},
+		{StallNo: "S06", Name: "自选餐", AllocationMode: "profit_share", TotalTurnover: "200.22", IngredientCostAmount: "70.00", RiceOilCostAmount: "8.00", UniformAmount: "5.00", OwnCommission: "125.22", Remaining: "125.22"},
+		{StallNo: "S15", Name: "面馆", ResponsibleName: "陈师傅", ResponsibleMobile: "13800001234", AllocationMode: "custom", IngredientCostAmount: "30.00", RiceOilCostAmount: "11.00", CouponAmount: "3.50", OwnCommission: "60.00", Remaining: "-48.40"},
+	}
+	all := response.StallTableTotals{IngredientCostAmount: "120.00", RiceOilCostAmount: "11.00", AdvertisingAmount: "1.00", UniformAmount: "5.00", CouponAmount: "5.50", OtherStallCommission: "60.00", Remaining: "-48.40"}
+	zero := response.StallTableTotals{IngredientCostAmount: "0.00", RiceOilCostAmount: "0.00", AdvertisingAmount: "0.00", UniformAmount: "0.00", CouponAmount: "0.00", OtherStallCommission: "0.00", Remaining: "0.00"}
+	fastFood, selfSelect, noodle := zero, zero, zero
+	fastFood.IngredientCostAmount, fastFood.AdvertisingAmount, fastFood.CouponAmount = "20.00", "1.00", "2.00"
+	selfSelect.IngredientCostAmount, selfSelect.UniformAmount = "70.00", "5.00"
+	noodle.IngredientCostAmount, noodle.RiceOilCostAmount, noodle.CouponAmount = "30.00", "11.00", "3.50"
+	noodle.OtherStallCommission, noodle.Remaining = "60.00", "-48.40"
+	for _, tc := range []struct {
+		keyword string
+		count   int
+		want    response.StallTableTotals
+	}{
+		{"", 3, all}, {" s05 ", 1, fastFood}, {"自选", 1, selfSelect},
+		{"陈师傅", 1, noodle}, {"1234", 1, noodle}, {"无匹配", 0, zero},
+	} {
+		t.Run("筛选"+tc.keyword, func(t *testing.T) {
+			summary := response.StallSummary{TotalTurnover: "349.43", DistributableBalance: "123.45"}
+			rows := monthlyStallRows(append([]response.Stall(nil), stalls...), tc.keyword, &summary)
+			if len(rows) != tc.count || summary.StallCount != tc.count || summary.TableTotals != tc.want {
+				t.Fatalf("可见行数 %d，表尾小计 %+v", len(rows), summary.TableTotals)
+			}
+			if summary.TotalTurnover != "349.43" || summary.DistributableBalance != "123.45" {
+				t.Fatal("筛选不应改变整月汇总")
+			}
+			for i, row := range rows {
+				if row.Seq != i+1 || row.PairedWithNext != (tc.count == 3 && i == 0) || row.PairedWithPrevious != (tc.count == 3 && i == 1) {
+					t.Fatalf("档口 %s 排序或合并错误", row.StallNo)
+				}
+			}
+			if tc.count == 3 && (rows[0].PairedTotalTurnover != "300.33" || rows[0].PairedTotalRemaining != "206.33") {
+				t.Fatal("大众快餐与自选餐合并金额错误")
+			}
+		})
+	}
+	rows := []response.Stall{stalls[0], stalls[2], stalls[1]}
+	markCombinedSelfOperatedStalls(rows)
+	if rows[0].PairedWithNext || rows[2].PairedWithPrevious {
+		t.Fatal("不相邻的档口不能跨行合并")
+	}
+}
+
 func TestCalculateStallMonthlyRentOverridesLegacyManualCommission(t *testing.T) {
 	item := response.Stall{
 		AllocationMode:         "custom",

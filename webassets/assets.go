@@ -5,12 +5,30 @@ import (
 	"html/template"
 	"io/fs"
 	"strconv"
+	"strings"
 )
 
 // FS contains all server-rendered pages and public assets in the executable.
 //
 //go:embed templates/*.html static/*
 var FS embed.FS
+
+// 仅为页面金额加千位分隔，保留后端已经算好的分值。
+func amountText(value string) string {
+	value = strings.TrimPrefix(value, "¥")
+	if value == "" {
+		return "0.00"
+	}
+	whole, fraction, _ := strings.Cut(value, ".")
+	sign := ""
+	if strings.HasPrefix(whole, "-") {
+		sign, whole = "-", whole[1:]
+	}
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	return sign + whole + "." + (fraction + "00")[:2]
+}
 
 func Templates(filingNumbers ...string) (*template.Template, error) {
 	filingNumber := ""
@@ -19,6 +37,7 @@ func Templates(filingNumbers ...string) (*template.Template, error) {
 	}
 	return template.New("templates").Funcs(template.FuncMap{
 		"filingNumber": func() string { return filingNumber },
+		"amount":       amountText,
 		"add":          func(a, b int) int { return a + b },
 		"sub":          func(a, b int) int { return a - b },
 		"payBasisLabel": func(value string) string {

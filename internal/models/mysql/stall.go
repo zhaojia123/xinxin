@@ -358,15 +358,8 @@ func (s *Store) StallsWithTurnover(ctx context.Context, month, keyword string) (
 	if err != nil {
 		return nil, response.StallSummary{}, err
 	}
-	keyword = strings.TrimSpace(keyword)
-	query := stallMonthlySelect() + ` FROM stall_accounts s CROSS JOIN (SELECT ? AS cost_month) m LEFT JOIN stall_turnovers t ON t.stall_id=s.id AND t.turnover_month=? AND t.active=1 LEFT JOIN stall_monthly_rules r ON r.stall_id=s.id AND r.turnover_month=? LEFT JOIN stall_monthly_extra_costs e ON e.stall_id=s.id AND e.cost_month=? WHERE s.active=1`
+	query := stallMonthlySelect() + ` FROM stall_accounts s CROSS JOIN (SELECT ? AS cost_month) m LEFT JOIN stall_turnovers t ON t.stall_id=s.id AND t.turnover_month=? AND t.active=1 LEFT JOIN stall_monthly_rules r ON r.stall_id=s.id AND r.turnover_month=? LEFT JOIN stall_monthly_extra_costs e ON e.stall_id=s.id AND e.cost_month=? WHERE s.active=1 ORDER BY s.id`
 	args := []any{month + "-01", month + "-01", month + "-01", month + "-01"}
-	if keyword != "" {
-		query += ` AND (s.stall_no LIKE ? OR s.name LIKE ? OR s.responsible_name LIKE ? OR s.responsible_mobile LIKE ?)`
-		value := "%" + keyword + "%"
-		args = append(args, value, value, value, value)
-	}
-	query += ` ORDER BY s.id`
 	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, response.StallSummary{}, apperror.Wrap(err, "查询档口列表失败")
@@ -379,9 +372,7 @@ func (s *Store) StallsWithTurnover(ctx context.Context, month, keyword string) (
 		if err != nil {
 			return nil, response.StallSummary{}, apperror.Wrap(err, "读取档口列表失败")
 		}
-		item.Seq = len(items) + 1
 		items = append(items, item)
-		summary.StallCount++
 		summary.TotalCardTurnover = Decimal(stallNumber(summary.TotalCardTurnover) + stallNumber(item.SchoolCardAmount))
 		summary.TotalHuilaimi = Decimal(stallNumber(summary.TotalHuilaimi) + stallNumber(item.HuilaimiAmount))
 		if isDailyFreshFruit(&item) || isBurgerSeparateSettlement(&item) {
@@ -392,10 +383,6 @@ func (s *Store) StallsWithTurnover(ctx context.Context, month, keyword string) (
 		summary.TotalAdvertisingAmount = Decimal(stallNumber(summary.TotalAdvertisingAmount) + stallNumber(item.AdvertisingAmount))
 		summary.TotalCouponAmount = Decimal(stallNumber(summary.TotalCouponAmount) + stallNumber(item.CouponAmount))
 		summary.TotalUniformAmount = Decimal(stallNumber(summary.TotalUniformAmount) + stallNumber(item.UniformAmount))
-		totals := &summary.TableTotals
-		totals.IngredientCostAmount = Decimal(stallNumber(totals.IngredientCostAmount) + stallNumber(item.IngredientCostAmount))
-		totals.AdvertisingAmount = Decimal(stallNumber(totals.AdvertisingAmount) + stallNumber(item.AdvertisingAmount))
-		totals.UniformAmount = Decimal(stallNumber(totals.UniformAmount) + stallNumber(item.UniformAmount))
 		// 自营档口的米油已包含在食材费用中，月度汇总只累计食材，避免重复计算。
 		summary.TotalCost = Decimal(stallNumber(summary.TotalCost) + stallNumber(item.IngredientCostAmount))
 		summary.JiaCommission = Decimal(stallNumber(summary.JiaCommission) + stallNumber(item.JiaCommission))
@@ -416,10 +403,6 @@ func (s *Store) StallsWithTurnover(ctx context.Context, month, keyword string) (
 			// 自营档口展示的可交付金额取各档口实际需交付金额之和，不使用利润池金额替代。
 			summary.SelfOperatedPayableAmount = Decimal(stallNumber(summary.SelfOperatedPayableAmount) + stallNumber(item.Remaining))
 		} else {
-			// 底部米油合计仅统计非自营档口，避免把自营档口已包含在食材费用里的米油重复展示。
-			totals.RiceOilCostAmount = Decimal(stallNumber(totals.RiceOilCostAmount) + stallNumber(item.RiceOilCostAmount))
-			// 实际需支付档口金额合计仅统计非自营档口，自营档口不进入该项对外支付合计。
-			totals.Remaining = Decimal(stallNumber(totals.Remaining) + stallNumber(item.Remaining))
 			summary.BalanceBeforeExpenses = Decimal(stallNumber(summary.BalanceBeforeExpenses) + stallNumber(item.Remaining))
 			summary.OtherStallRevenueAfterConrad = Decimal(stallNumber(summary.OtherStallRevenueAfterConrad) + stallNumber(item.NetTurnover))
 			// 非自营档口只把本方实际抽成加入甲乙可分配额，营业额本身不重复计入。
@@ -437,11 +420,45 @@ func (s *Store) StallsWithTurnover(ctx context.Context, month, keyword string) (
 	if err := rows.Err(); err != nil {
 		return nil, response.StallSummary{}, apperror.Wrap(err, "遍历档口列表失败")
 	}
-	markCombinedSelfOperatedStalls(items)
+	items = monthlyStallRows(items, keyword, &summary)
 	// 康莱德为全月统一成本：全部卡机营业额 × 当月比例，只在汇总层扣除一次。
 	summary.ConradCommission = Decimal(stallNumber(summary.TotalCardTurnover) * conradRate)
 	summary.TotalCardAfterConrad = Decimal(stallNumber(summary.TotalCardTurnover) - stallNumber(summary.ConradCommission))
 	return items, summary, nil
+}
+
+// 先核算整月，再筛选明细。搜索只影响可见行和表尾小计。
+func monthlyStallRows(items []response.Stall, keyword string, summary *response.StallSummary) []response.Stall {
+	keyword = strings.ToLower(strings.TrimSpace(keyword))
+	rows := items[:0]
+	var ingredient, advertising, uniform, coupon, riceOil, commission, remaining float64
+	for i := range items {
+		item := &items[i]
+		if keyword != "" && !strings.Contains(strings.ToLower(item.StallNo), keyword) &&
+			!strings.Contains(strings.ToLower(item.Name), keyword) &&
+			!strings.Contains(strings.ToLower(item.ResponsibleName), keyword) && !strings.Contains(item.ResponsibleMobile, keyword) {
+			continue
+		}
+		item.Seq = len(rows) + 1
+		rows = append(rows, *item)
+		ingredient += stallNumber(item.IngredientCostAmount)
+		advertising += stallNumber(item.AdvertisingAmount)
+		uniform += stallNumber(item.UniformAmount)
+		coupon += stallNumber(item.CouponAmount)
+		if item.AllocationMode != "profit_share" {
+			riceOil += stallNumber(item.RiceOilCostAmount)
+			commission += stallNumber(item.OwnCommission)
+			remaining += stallNumber(item.Remaining)
+		}
+	}
+	summary.StallCount = len(rows)
+	summary.TableTotals = response.StallTableTotals{
+		IngredientCostAmount: Decimal(ingredient), AdvertisingAmount: Decimal(advertising),
+		UniformAmount: Decimal(uniform), CouponAmount: Decimal(coupon), RiceOilCostAmount: Decimal(riceOil),
+		OtherStallCommission: Decimal(commission), Remaining: Decimal(remaining),
+	}
+	markCombinedSelfOperatedStalls(rows)
+	return rows
 }
 
 // markCombinedSelfOperatedStalls 为大众快餐与自选餐准备合并展示金额，不参与任何结算计算。
@@ -455,7 +472,7 @@ func markCombinedSelfOperatedStalls(items []response.Stall) {
 			selfSelectIndex = index
 		}
 	}
-	if fastFoodIndex < 0 || selfSelectIndex < 0 {
+	if fastFoodIndex < 0 || selfSelectIndex != fastFoodIndex+1 {
 		return
 	}
 	fastFood := &items[fastFoodIndex]

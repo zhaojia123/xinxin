@@ -1,9 +1,122 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>台账流水 · 好友记录</title><link rel="stylesheet" href="/assets/app.css"><script defer src="/assets/app.js"></script></head><body><div class="admin-shell">{{template "sidebar" .}}<main class="admin-main">
-<header class="admin-topbar"><div><p class="breadcrumb">业务管理 / 台账流水</p><h1>出纳日记账</h1><p class="page-description">{{.Year}}年度资金收支与账户结存 · 单位：人民币元</p></div><div class="header-actions"><button class="ghost-button" data-demo-action="导入银行流水">导入流水</button><button class="primary-button compact" data-record-form="ledger">＋ 新增记录</button></div></header>
-<section class="ledger-stat-grid"><article class="money-card income-card"><div><span>筛选区间流入</span><small>{{.Summary.Period}}</small></div><strong>{{.Summary.MonthIncome}}</strong><i>↗</i></article><article class="money-card expense-card"><div><span>筛选区间流出</span><small>{{.Summary.Period}}</small></div><strong>{{.Summary.MonthExpense}}</strong><i>↘</i></article><article class="money-card balance-card"><div><span>筛选区间净流入</span><small>流入减流出</small></div><strong>{{.Summary.MonthNet}}</strong><i>结</i></article><article class="money-card current-card"><div><span>截至结束日结存</span><small>{{if .CategoryID}}当前分类累计{{else}}已包含康莱德抽点{{end}}</small></div><strong>{{.Summary.CurrentBalance}}</strong><i>余</i></article><article class="money-card expense-card conrad-card"><div><span>截至结束日康莱德抽点</span><small>单独展示，已计入上方结存</small></div><strong>{{.Summary.ConradExpense}}</strong><i>康</i></article></section>
-<section class="ledger-overview"><article class="detail-card chart-card"><div class="section-title"><div><h2>年度收支趋势</h2><p>{{.Year}}年1月至12月</p></div></div><div class="chart-legend"><span><i class="legend-income"></i>流入</span><span><i class="legend-expense"></i>流出</span></div><div class="bar-chart" aria-label="年度收支趋势图">{{range .Trend}}<div class="bar-group" title="{{.Month}}：流入{{.Income}}，流出{{.Expense}}"><div><i class="bar income" style="height:{{.IncomePercent}}%"></i><i class="bar expense" style="height:{{.ExpensePercent}}%"></i></div><span>{{.Month}}</span></div>{{end}}</div></article>
-<article class="detail-card annual-summary"><div class="section-title"><div><h2>年度汇总</h2><p>{{.Year}} 年</p></div></div><dl><div><dt>年度总流入</dt><dd class="positive">{{.Summary.YearIncome}}</dd></div><div><dt>年度总流出</dt><dd class="negative">{{.Summary.YearExpense}}</dd></div><div><dt>年度净流入</dt><dd>{{.Summary.YearNet}}</dd></div><div><dt>收支笔数</dt><dd>{{.Summary.EntryCount}} 笔</dd></div><div><dt>最大单笔流入</dt><dd>{{.Summary.MaxIncome}}</dd></div><div><dt>最大单笔流出</dt><dd>{{.Summary.MaxExpense}}</dd></div></dl></article></section>
-	<section class="table-card ledger-table"><div class="table-toolbar ledger-toolbar"><form class="ledger-filter-form" method="get"><label><span>查看月份</span><input type="month" name="month" value="{{.FilterMonth}}" onchange="this.form.submit()"></label><label><span>收支分类</span><select name="category_id" onchange="this.form.submit()"><option value="0">全部分类</option>{{range .Categories}}<option value="{{.ID}}"{{if eq .ID $.CategoryID}} selected{{end}}>{{if eq .Direction "expense"}}支出{{else}}收入{{end}} · {{.Name}}</option>{{end}}</select></label><div class="ledger-filter-action"><span>范围</span><a class="ghost-button link-button" href="/admin/ledger?all=1">全部历史</a></div></form><button class="ghost-button" data-demo-action="导出台账">导出</button></div><div class="table-header"><div><h2>入账记录</h2><p>默认显示当前月份；切换月份后，上方流入、流出、净额和结存会同步更新</p></div><span class="count-badge">{{.Summary.Period}} · {{len .Records}} 笔</span></div><div class="table-wrap"><table><thead><tr><th>序号</th><th>日期</th><th>部门</th><th>摘要</th><th>对方单位 / 资金账户</th><th>分类</th><th>账户</th><th class="amount-col">流入</th><th class="amount-col">流出</th><th class="amount-col">结存</th><th>关联</th><th>操作</th></tr></thead><tbody>
-{{range .Records}}<tr><td>{{.No}}</td><td class="mono">{{.Date}}</td><td><span class="soft-badge">{{if .Department}}{{.Department}}{{else}}—{{end}}</span></td><td><strong>{{.Summary}}</strong></td><td>{{.Counterparty}}</td><td>{{.Category}}</td><td>{{.Account}}</td><td class="amount-col positive">{{.Income}}</td><td class="amount-col negative">{{.Expense}}</td><td class="amount-col balance-cell"><strong>{{.Balance}}</strong></td><td>{{if .PayrollType}}工资汇总{{else if .PayrollBatchID}}工资批次 #{{.PayrollBatchID}}{{else if .VoucherNo}}{{.VoucherNo}}{{else}}—{{end}}</td><td><div class="row-actions"><button data-record-view="ledger" data-id="{{.ID}}">详情</button>{{if and (not .PayrollBatchID) (not .PayrollType)}}<button data-record-form="ledger" data-id="{{.ID}}">编辑</button><button class="danger-link" data-record-delete="ledger" data-id="{{.ID}}" data-name="{{.Summary}}">删除</button>{{end}}</div></td></tr>{{else}}<tr><td colspan="12" class="empty-cell">该日期区间暂无台账流水</td></tr>{{end}}
-</tbody><tfoot><tr><td colspan="7">筛选区间合计</td><td class="amount-col positive">{{.Summary.ListIncome}}</td><td class="amount-col negative">{{.Summary.ListExpense}}</td><td class="amount-col balance-cell"><strong>{{.Summary.ListNet}}</strong></td><td colspan="2"></td></tr></tfoot></table></div></section>
-</main></div><div class="demo-toast"></div></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>出纳日记账 · 好友记录</title>
+  <link rel="stylesheet" href="/assets/app.css">
+  <link rel="stylesheet" href="/assets/finance.css">
+  <script defer src="/assets/app.js"></script>
+</head>
+<body>
+<div class="admin-shell finance-shell">
+  {{template "finance-navigation" .}}
+  <main class="admin-main finance-page ledger-page">
+    <header class="finance-header">
+      <div>
+        <p class="breadcrumb">业务管理　/　台账流水</p>
+        <h1>出纳日记账</h1>
+      </div>
+      <div class="period-actions">
+        <a class="ghost-button" data-browser-download data-download-name="台账流水.xlsx" href="{{.ExportURL}}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出 Excel
+        </a>
+        <button class="primary-button" type="button" data-record-form="ledger">＋ 新增记录</button>
+      </div>
+    </header>
+
+    <section class="table-card ledger-table" aria-label="入账记录">
+      <form class="ledger-filters" action="/admin/ledger" method="get" data-ledger-filters>
+        {{if .FilterMonth}}
+          {{template "period-switch" .FilterMonth}}
+        {{else if .AllHistory}}
+          <strong>全部历史</strong>
+          <input type="hidden" name="all" value="1">
+        {{else}}
+          <strong>{{.Start}} 至 {{.End}}</strong>
+          <input type="hidden" name="start_date" value="{{.Start}}">
+          <input type="hidden" name="end_date" value="{{.End}}">
+        {{end}}
+        <select name="category_id" aria-label="收支分类">
+          <option value="0">全部分类</option>
+          {{range .Categories}}
+            <option value="{{.ID}}"{{if eq .ID $.CategoryID}} selected{{end}}>{{if eq .Direction "expense"}}支出{{else}}收入{{end}} · {{.Name}}</option>
+          {{end}}
+        </select>
+        {{if .FilterMonth}}
+          <a href="/admin/ledger?all=1{{if .CategoryID}}&amp;category_id={{.CategoryID}}{{end}}">全部历史</a>
+        {{else}}
+          <a href="/admin/ledger{{if .CategoryID}}?category_id={{.CategoryID}}{{end}}">返回本月</a>
+        {{end}}
+        <small>{{len .Records}} 笔记录 · 单位：元</small>
+      </form>
+
+      <div class="key-figures ledger-figures">
+        {{$scope := "当月"}}{{if .CategoryID}}{{$scope = "筛选"}}{{else if .AllHistory}}{{$scope = "累计"}}{{else if not .FilterMonth}}{{$scope = "区间"}}{{end}}
+        <div>
+          <span>{{$scope}}流入 <small>{{.Totals.IncomeCount}} 笔</small></span>
+          <strong class="ledger-income">¥{{amount .Totals.Income}}</strong>
+        </div>
+        <div>
+          <span>{{$scope}}流出 <small>{{.Totals.ExpenseCount}} 笔</small></span>
+          <strong class="ledger-expense">¥{{amount .Totals.Expense}}</strong>
+          {{if ne .Totals.Conrad "¥0.00"}}<small>含康莱德 ¥{{amount .Totals.Conrad}}</small>{{end}}
+        </div>
+        <div>
+          <span>{{$scope}}结余</span>
+          <strong class="ledger-net">¥{{amount .Totals.Net}}</strong>
+        </div>
+        {{if .ClosingBalance}}
+        <div>
+          <span>期末结存</span>
+          <strong>¥{{amount .ClosingBalance}}</strong>
+          <small>{{if .AllHistory}}含账户期初余额{{else}}含期初余额及往期收支{{end}}</small>
+        </div>
+        {{end}}
+      </div>
+
+      <div class="table-wrap" tabindex="0" aria-label="收支流水明细">
+        <table>
+          <thead><tr>
+            <th scope="col">日期</th><th scope="col">摘要 / 备注</th>
+            <th scope="col" class="amount-col">流入</th><th scope="col" class="amount-col">流出</th>
+            <th scope="col" class="amount-col">{{$scope}}结余</th><th scope="col">操作</th>
+          </tr></thead>
+          <tbody>
+          {{range .Records}}
+            <tr>
+              <td class="ledger-date">{{.Date}}</td>
+              <td class="ledger-description">
+                <strong>{{.Summary}}</strong>
+                {{if and .Category (ne .Category .Summary) (not $.CategoryID)}}<span class="ledger-category">{{.Category}}</span>{{end}}
+                {{if or .Counterparty .Remark}}<small>{{.Counterparty}}{{if and .Counterparty .Remark}} · {{end}}{{.Remark}}</small>{{end}}
+              </td>
+              <td class="amount-col{{if ne .Income "—"}} ledger-income{{end}}">{{if ne .Income "—"}}{{amount .Income}}{{end}}</td>
+              <td class="amount-col{{if ne .Expense "—"}} ledger-expense{{end}}">{{if ne .Expense "—"}}{{amount .Expense}}{{end}}</td>
+              <td class="amount-col ledger-balance">{{amount .Balance}}</td>
+              <td><div class="row-actions">
+                <button type="button" data-record-view="ledger" data-id="{{.ID}}">详情</button>
+                {{if and (not .PayrollBatchID) (not .PayrollType)}}<button type="button" data-record-form="ledger" data-id="{{.ID}}">编辑</button>{{end}}
+              </div></td>
+            </tr>
+          {{else}}
+            <tr><td colspan="6" class="empty-cell">所选范围内暂无流水</td></tr>
+          {{end}}
+          </tbody>
+          {{if .Records}}
+          <tfoot><tr>
+            <th colspan="2" scope="row">合计</th>
+            <td class="amount-col ledger-income">{{amount .Totals.Income}}</td>
+            <td class="amount-col ledger-expense">{{amount .Totals.Expense}}</td>
+            <td class="amount-col ledger-net">{{amount .Totals.Net}}</td>
+            <td></td>
+          </tr></tfoot>
+          {{end}}
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="demo-toast" role="status"></div>
+</body>
+</html>

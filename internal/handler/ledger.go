@@ -2,23 +2,27 @@ package handler
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
 	"friends-records/api/response"
 	"friends-records/internal/httpx"
 	"friends-records/internal/models/mysql"
-	"net/http"
-	"strconv"
-	"time"
 )
 
 type LedgerPageData struct {
-	ActiveMenu  string
-	Records     []response.LedgerRecord
-	Summary     response.LedgerSummary
-	Trend       []response.TrendMonth
-	Year        int
-	FilterMonth string
-	CategoryID  uint64
-	Categories  []mysql.MiniOption
+	ActiveMenu              string
+	Records                 []response.LedgerRecord
+	Totals                  mysql.LedgerTotals
+	ClosingBalance          string
+	FilterMonth, Start, End string
+	AllHistory              bool
+	ExportURL               string
+	CategoryID              uint64
+	Categories              []mysql.MiniOption
 }
 
 func ledgerDateRange(r *http.Request) (string, string, error) {
@@ -67,37 +71,59 @@ func (h *Handler) LedgerPage(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	records, err := h.Store.LedgerRangeFiltered(r.Context(), start, end, categoryID)
+	records, totals, err := h.Store.LedgerStatement(r.Context(), start, end, categoryID)
 	if err != nil {
 		fail(w, err, "台账流水读取失败")
 		return
 	}
-	summary, err := h.Store.LedgerSummaryRangeFiltered(r.Context(), start, end, categoryID)
+	options, err := h.Store.LedgerOptions(r.Context(), false)
 	if err != nil {
-		fail(w, err, "台账统计读取失败")
+		fail(w, err, "台账分类读取失败")
 		return
 	}
-	year := time.Now().Year()
-	if !ledgerAllHistory(start, end) {
-		year = mysql.LedgerYear(start[:7])
+	data := ledgerPageFilters(start, end, categoryID)
+	// 仅在当前页面省略重复的自动入账字样，保留每笔备注和原始导出内容。
+	for i := range records {
+		row := &records[i]
+		const auto = "档口月度核算自动入账"
+		if row.Remark == auto || strings.HasPrefix(row.Remark, auto+"；") {
+			row.Remark = strings.TrimPrefix(strings.TrimPrefix(row.Remark, auto), "；")
+			row.Summary = strings.TrimPrefix(row.Summary, data.FilterMonth)
+		}
 	}
-	trend, err := h.Store.LedgerTrendFiltered(r.Context(), year, categoryID)
-	if err != nil {
-		fail(w, err, "年度趋势读取失败")
-		return
+	data.Records, data.Totals, data.Categories = records, totals, options["categories"]
+	// 单项分类不代表整个账户，不混入账户期初和其他分类。
+	if categoryID == 0 {
+		data.ClosingBalance, err = h.Store.LedgerClosingBalance(r.Context(), end)
+		if err != nil {
+			fail(w, err, "期末结存读取失败")
+			return
+		}
 	}
-	options, err := h.Store.MiniOptions(r.Context())
-	if err != nil {
-		fail(w, err, "台账筛选项读取失败")
-		return
-	}
-	categories := options["categories"]
-	filterMonth := r.URL.Query().Get("month")
-	if filterMonth == "" && !ledgerAllHistory(start, end) && r.URL.Query().Get("start_date") == "" && r.URL.Query().Get("end_date") == "" {
-		filterMonth = time.Now().Format("2006-01")
-	}
-	h.render(w, "ledger.html", LedgerPageData{ActiveMenu: "ledger", Records: records, Summary: summary, Trend: trend, Year: year, FilterMonth: filterMonth, CategoryID: categoryID, Categories: categories})
+	h.render(w, "ledger.html", data)
 }
+
+// 使用页面实际查询的日期和分类生成导出地址。
+func ledgerPageFilters(start, end string, categoryID uint64) LedgerPageData {
+	data := LedgerPageData{ActiveMenu: "ledger", CategoryID: categoryID, AllHistory: ledgerAllHistory(start, end)}
+	query := url.Values{}
+	if categoryID != 0 {
+		query.Set("category_id", strconv.FormatUint(categoryID, 10))
+	}
+	if data.AllHistory {
+		query.Set("all", "1")
+	} else if first, last := mysql.MonthDateRange(start[:7]); start == first && end == last {
+		data.FilterMonth = start[:7]
+		query.Set("month", data.FilterMonth)
+	} else {
+		data.Start, data.End = start, end
+		query.Set("start_date", start)
+		query.Set("end_date", end)
+	}
+	data.ExportURL = "/admin/ledger/export?" + query.Encode()
+	return data
+}
+
 func (h *Handler) LedgerAPI(w http.ResponseWriter, r *http.Request) {
 	if !getOnly(w, r) {
 		return

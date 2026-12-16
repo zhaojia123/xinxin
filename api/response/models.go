@@ -430,6 +430,8 @@ type StallTableTotals struct {
 	RiceOilCostAmount    string `json:"rice_oil_cost_amount"`
 	AdvertisingAmount    string `json:"advertising_amount"`
 	UniformAmount        string `json:"uniform_amount"`
+	CouponAmount         string `json:"coupon_amount"`
+	OtherStallCommission string `json:"other_stall_commission"`
 	Remaining            string `json:"remaining"`
 }
 

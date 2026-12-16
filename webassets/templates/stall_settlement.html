@@ -1,53 +1,219 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>档口月度核算 · 好友记录</title><link rel="stylesheet" href="/assets/app.css"><script defer src="/assets/app.js"></script><script defer src="/assets/stall-rules.js"></script><script defer src="/assets/stall-expenses.js"></script><script defer src="/assets/profit-shares.js"></script></head>
-<body><div class="admin-shell">{{template "sidebar" .}}<main class="admin-main" data-stalls-page>
-  <header class="admin-topbar"><div><p class="breadcrumb">业务管理 / 档口月度核算</p><h1>{{.Settings.CanteenName}} · 月度核算</h1><p class="page-description">档口列表按营业额、成本和档口规则计算；康莱德卡机抽点在本页单独汇总并入账。</p></div><div class="header-actions"><a class="ghost-button" data-browser-download data-download-name="档口月度核算_{{.Month}}.xlsx" href="/admin/stalls/monthly/export?month={{.Month}}">导出 Excel</a><button class="ghost-button" type="button" data-stalls-recalculate-all>全部计算</button><button class="ghost-button" type="button" data-open-profit-settings>分成与抽点设置</button><a class="ghost-button" href="/admin/stall-costs?month={{.Month}}">档口成本</a><a class="ghost-button" href="/admin/stalls">档口设置</a></div></header>
-  <section class="table-card" data-stall-monthly-expenses data-month="{{.Month}}">
-    <div class="table-header"><div><h2>当月经营分配明细</h2><p>经营支出可直接修改并自动保存；人员工资始终按工资表实发金额自动汇总。确认后，学校卡机、汇来米分别记为收入；经营支出、康莱德抽点、所有未入账档口成本、实际需交付档口金额及每日鲜果汇来米交付分别记为支出。</p></div><span class="count-badge {{if .Summary.HasMonthlyLoss}}profit-loss-negative{{else}}profit-loss-positive{{end}}">盈亏 {{if .Summary.HasMonthlyLoss}}-¥{{.Summary.MonthlyLoss}}{{else}}+¥{{.Summary.DistributableBalance}}{{end}}</span></div>
-    <form class="monthly-expense-form" data-stall-monthly-expense-form><div class="monthly-expense-fields"><label>核算月份<input name="month" type="month" required value="{{.Month}}" data-month-navigate><small>切换后查看该月核算和历史入账状态</small></label><label>水费（元）<input name="water_amount" type="number" min="0" step="0.01" value="{{.Expenses.WaterAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label><label>电费（元）<input name="electricity_amount" type="number" min="0" step="0.01" value="{{.Expenses.ElectricityAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label><label>人员工资（元）<input type="number" readonly value="{{.Expenses.PayrollAmount}}"><small>按正式工、临时工、特殊员工工资明细的实发金额实时汇总</small></label><label>社保（元）<input name="social_insurance_amount" type="number" min="0" step="0.01" value="{{.Expenses.SocialInsuranceAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label><label>消杀费用（元）<input name="disinfection_amount" type="number" min="0" step="0.01" value="{{.Expenses.DisinfectionAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label><label>私下采购费用（元）<input name="private_purchase_amount" type="number" min="0" step="0.01" value="{{.Expenses.PrivatePurchaseAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label><label>保险（元）<input name="insurance_amount" type="number" min="0" step="0.01" value="{{.Expenses.InsuranceAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label><label>学校罚款（元）<input name="school_fine_amount" type="number" min="0" step="0.01" value="{{.Expenses.SchoolFineAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label></div>
-      <div class="special-cashflow-grid"><div class="special-receipts" data-special-receipts data-posted="{{.Expenses.LedgerPosted}}"><strong>特殊回款（元）</strong><textarea hidden data-receipts-json>{{.Expenses.SpecialReceiptsJSON}}</textarea><label data-legacy-receipt hidden>特殊回款（元）<input name="special_receipt_amount" type="number" min="0" step="0.01" value="{{.Expenses.SpecialReceiptAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}><input name="special_receipt_remark" type="text" maxlength="400" placeholder="备注（选填）" aria-label="特殊回款备注" value="{{.Expenses.SpecialReceiptRemark}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label><div data-receipt-rows></div><button type="button" class="ghost-button compact" data-add-receipt>＋ 添加回款</button></div><div class="special-receipts" data-special-expenses data-posted="{{.Expenses.LedgerPosted}}"><strong>特殊支出（元）</strong><textarea hidden data-expenses-json>{{.Expenses.SpecialExpensesJSON}}</textarea><label hidden data-legacy-receipt>特殊支出（元）<input name="special_subsidy_amount" type="number" min="0" step="0.01" value="{{.Expenses.SpecialSubsidyAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}><input name="special_subsidy_remark" type="text" maxlength="400" placeholder="备注（选填）" aria-label="特殊支出备注" value="{{.Expenses.SpecialSubsidyRemark}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label><div data-expense-rows></div><button type="button" class="ghost-button compact" data-add-expense>＋ 添加支出</button></div></div>
-      <div class="monthly-expense-metrics">
-        <div class="fixed-rule-field"><span>当月总营业额</span><strong>¥{{.Summary.TotalTurnover}}</strong></div>
-        <div class="fixed-rule-field"><span>当月卡机金额</span><strong>¥{{.Summary.TotalCardTurnover}}</strong></div>
-        <div class="fixed-rule-field"><span>康莱德卡机抽点</span><strong>¥{{.Summary.ConradCommission}}</strong></div>
-        <div class="fixed-rule-field"><span>当月汇来米金额</span><strong>¥{{.Summary.TotalHuilaimi}}</strong></div>
-        <div class="fixed-rule-field"><span>所有档口成本</span><strong>¥{{.Summary.TotalCost}}</strong><small>仅统计食材费用</small></div>
-        <div class="fixed-rule-field"><span>非自营档口米油</span><strong>¥{{.Summary.OtherStallRiceOilCost}}</strong><small>已在本月盈亏中回加</small></div>
-        <div class="fixed-rule-field"><span>实际需交付档口金额</span><strong>¥{{.Summary.OtherStallUnallocatedBalance}}</strong><small>确认入账时作为支出</small></div>
-        <div class="fixed-rule-field"><span>自营档口营业额</span><strong>¥{{.Summary.SelfOperatedRevenueAfterConrad}}</strong></div>
-        <div class="fixed-rule-field"><span>其他档口营业额</span><strong>¥{{.Summary.OtherStallRevenueAfterConrad}}</strong></div>
-        <div class="fixed-rule-field"><span>自营档口实际需交付金额</span><strong>¥{{.Summary.SelfOperatedPayableAmount}}</strong></div>
-        <div class="fixed-rule-field"><span>其他档口可抽成</span><strong>¥{{.Summary.OtherStallCommission}}</strong></div>
-        <div class="fixed-rule-field"><span>可分配金额</span><strong>¥{{.Summary.CommissionBeforeOperatingExpense}}</strong></div>
-        <div class="fixed-rule-field"><span>经营支出与康莱德</span><strong>¥{{.Summary.OperatingExpense}}</strong></div>
-		<div class="fixed-rule-field"><span>盈亏</span><strong class="{{if .Summary.HasMonthlyLoss}}profit-loss-negative{{else}}profit-loss-positive{{end}}">{{if .Summary.HasMonthlyLoss}}-¥{{.Summary.MonthlyLoss}}{{else}}+¥{{.Summary.DistributableBalance}}{{end}}</strong><small>收入：自营档口实际需交付金额＋其他档口可抽成＋非自营档口米油＋广告费用＋工装费用＋特殊回款</small><small>减支出：水费＋电费＋人员工资＋社保＋消杀费用＋私下采购费用＋保险＋学校罚款＋康莱德抽点＋非自营档口优惠券＋特殊支出</small></div>
-		<div class="fixed-rule-field profit-share-summary"><span>当月参与方盈亏分配</span>{{range .Summary.ProfitShares}}<small>{{.Name}} {{.Rate}}% · {{if $.Summary.HasMonthlyLoss}}承担 ¥{{.LossAmount}}{{else}}分配 ¥{{.Amount}}{{end}}</small>{{end}}</div>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>档口月度核算 · 好友记录</title>
+  <link rel="stylesheet" href="/assets/app.css">
+  <link rel="stylesheet" href="/assets/finance.css">
+  <script defer src="/assets/app.js"></script>
+  <script defer src="/assets/stall-expenses.js"></script>
+  <script defer src="/assets/profit-shares.js"></script>
+</head>
+<body>
+<div class="admin-shell finance-shell">
+  {{template "finance-navigation" .}}
+  <main class="admin-main finance-page" data-stalls-page data-month="{{.Month}}">
+    <header class="finance-header">
+      <div>
+        <p class="breadcrumb">业务管理　/　档口月度核算</p>
+        <h1>{{.Settings.CanteenName}} · 月度核算</h1>
       </div>
-      <div class="monthly-expense-actions"><span class="monthly-expense-auto-save">经营支出输入后自动保存</span><button class="ghost-button" type="submit">立即保存</button>{{if not .Expenses.LedgerPosted}}<button class="primary-button" type="button" data-post-monthly-expenses>确认并计入台账</button>{{else}}<span class="status success">本月经营支出、档口成本、康莱德抽点和营业收入已计入台账</span><button class="ghost-button danger-action" type="button" data-revoke-monthly-expenses>撤销本月入账</button>{{end}}<span class="record-inline-error" data-stall-monthly-expense-error role="alert"></span></div>
-    </form>
-  </section>
-  <section class="notice-card"><span>算</span><div><strong>月度核算口径</strong><p>档口列表可计算额 = 卡机 + 汇来米。自营档口扣成本、房租等后进入当月分成池；其他档口有抽点规则时先按规则取抽成后分配，无规则则全额分配。本月盈亏扣除水、电、人工、社保、消杀、私下采购和康莱德抽点，回加已计入自营成本的非自营档口米油，以及所有档口广告和工装费用。所有档口成本汇总仅计食材，自营米油已包含在食材费用中。</p></div></section>
+      <div class="period-actions">
+        {{template "period-switch" .Month}}
+        <a class="primary-button" data-browser-download data-download-name="档口月度核算_{{.Month}}.xlsx" href="/admin/stalls/monthly/export?month={{.Month}}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出 Excel
+        </a>
+      </div>
+    </header>
+
+    {{template "settlement-overview" .}}
+
+    <section class="table-card" data-stall-monthly-expenses data-month="{{.Month}}" data-posted="{{.Expenses.LedgerPosted}}"
+      data-conrad-rate="{{.Settings.ConradRate}}" data-canteen="{{.Settings.CanteenName}}" data-settings-remark="{{.Settings.Remark}}">
+      <form data-stall-monthly-expense-form>
+        <input type="hidden" name="month" value="{{.Month}}">
+        <div class="section-heading">
+          <h2>经营收支 <small>单位：元</small></h2>
+          {{if .Expenses.LedgerPosted}}<span class="save-state">已入账，撤销后可修改</span>{{else}}<span class="save-state" data-save-state role="status">离开输入框后自动保存</span>{{end}}
+        </div>
+        <div class="expense-fields">
+          <label>水费<input name="water_amount" type="number" min="0" step="0.01" value="{{.Expenses.WaterAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label>
+          <label>电费<input name="electricity_amount" type="number" min="0" step="0.01" value="{{.Expenses.ElectricityAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label>
+          <label title="按正式工、临时工和特殊员工工资表实发金额汇总">人员工资 <small>自动</small><input type="number" readonly value="{{.Expenses.PayrollAmount}}"></label>
+          <label>社保<input name="social_insurance_amount" type="number" min="0" step="0.01" value="{{.Expenses.SocialInsuranceAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label>
+          <label>消杀费用<input name="disinfection_amount" type="number" min="0" step="0.01" value="{{.Expenses.DisinfectionAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label>
+          <label>私下采购费用<input name="private_purchase_amount" type="number" min="0" step="0.01" value="{{.Expenses.PrivatePurchaseAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label>
+          <label>保险<input name="insurance_amount" type="number" min="0" step="0.01" value="{{.Expenses.InsuranceAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label>
+          <label>学校罚款<input name="school_fine_amount" type="number" min="0" step="0.01" value="{{.Expenses.SchoolFineAmount}}" {{if .Expenses.LedgerPosted}}readonly{{end}}></label>
+        </div>
+        <div class="cashflow-grid">
+          <section class="cashflow-group receipts" data-special-receipts data-kind="receipt" data-label="特殊回款"
+            data-amount="{{.Expenses.SpecialReceiptAmount}}" data-remark="{{.Expenses.SpecialReceiptRemark}}">
+            <div class="cashflow-heading">
+              <h3>特殊回款 <output>¥{{amount .Expenses.SpecialReceiptAmount}}</output></h3>
+              {{if not .Expenses.LedgerPosted}}<button type="button" data-add-receipt>＋ 添加回款</button>{{end}}
+            </div>
+            <textarea hidden data-receipts-json>{{.Expenses.SpecialReceiptsJSON}}</textarea>
+            <div data-receipt-rows></div>
+          </section>
+          <section class="cashflow-group expenses" data-special-expenses data-kind="expense" data-label="特殊支出"
+            data-amount="{{.Expenses.SpecialSubsidyAmount}}" data-remark="{{.Expenses.SpecialSubsidyRemark}}">
+            <div class="cashflow-heading">
+              <h3>特殊支出 <output>¥{{amount .Expenses.SpecialSubsidyAmount}}</output></h3>
+              {{if not .Expenses.LedgerPosted}}<button type="button" data-add-expense>＋ 添加支出</button>{{end}}
+            </div>
+            <textarea hidden data-expenses-json>{{.Expenses.SpecialExpensesJSON}}</textarea>
+            <div data-expense-rows></div>
+          </section>
+        </div>
+        <div class="expense-actions">
+          <span class="record-inline-error" data-stall-monthly-expense-error role="alert"></span>
+          {{if .Expenses.LedgerPosted}}
+            <button class="ghost-button danger-action" type="button" data-revoke-monthly-expenses>撤销本月入账</button>
+          {{else}}
+            <button class="ghost-button" type="button" data-retry-expenses hidden>重试</button>
+            <button class="primary-button" type="button" data-post-monthly-expenses>确认并计入台账</button>
+          {{end}}
+        </div>
+      </form>
+    </section>
   <section class="table-card profit-share-settings" data-profit-share-settings data-month="{{.Month}}" data-monthly-override="{{.HasMonthlyProfitShareOverride}}" hidden><div class="table-header"><div><h2>利润分成设置</h2><p>{{if .HasMonthlyProfitShareOverride}}本月正在使用单独设置；可恢复为公共规则。{{else}}当前展示公共规则；保存本月覆盖仅影响 {{.Month}}。{{end}}所有比例合计必须为 100%。</p></div><strong data-profit-share-total>合计 0.00%</strong></div><form><div class="table-wrap"><table><thead><tr><th>序号</th><th>参与方</th><th>分成比例（%）</th><th>操作</th></tr></thead><tbody>{{range .ProfitShares}}<tr><td class="profit-share-seq"></td><td><input data-profit-share-name maxlength="64" value="{{.Name}}" required></td><td><input data-profit-share-rate type="number" min="0.01" max="100" step="0.01" value="{{.Rate}}" required></td><td><button class="danger-link" type="button" data-profit-share-remove>删除</button></td></tr>{{end}}</tbody></table></div><div class="form-actions"><button class="ghost-button" type="button" data-profit-share-add>＋ 添加参与方</button>{{if .HasMonthlyProfitShareOverride}}<button class="ghost-button" type="button" data-profit-share-reset>本月恢复公共规则</button>{{end}}<span class="record-inline-error" data-profit-share-error role="alert"></span><button class="ghost-button" type="submit" data-profit-share-scope="monthly">保存为本月覆盖</button><button class="primary-button" type="submit" data-profit-share-scope="global">保存为公共规则</button></div></form></section>
-  <section class="table-card">
-    <form class="table-toolbar" method="get"><input type="month" name="month" data-month-navigate value="{{.Month}}"><div class="search-box">⌕ <input name="q" value="{{.Keyword}}" placeholder="搜索档口、负责人或电话"></div></form>
-    <div class="table-header"><div><h2>{{.Month}} 档口营业额与抽成</h2><p>学校卡机、汇来米可直接点击数字单点修改。每个档口余额均扣食材和米油；成本汇总不重复累计非自营档口米油。</p></div><span class="count-badge">{{.Summary.StallCount}} 个</span></div>
-    <div class="table-wrap"><table class="stall-table stall-table-v2"><thead><tr><th>序号</th><th>档口</th><th>负责人</th><th>学校卡机</th><th>汇来米</th><th>总营业额</th><th>食材费用</th><th>米油费用</th><th>广告费用</th><th>工装费用</th><th>优惠券</th><th>档口抽成</th><th>实际需交付档口金额</th><th>操作</th></tr></thead><tbody>{{range .Stalls}}
+    <section class="table-card stall-details" id="stall-details">
+      <div class="section-heading">
+        <h2>档口营业额与抽成 <small>{{len .Stalls}} 个档口 · 单位：元</small></h2>
+        <div class="detail-actions">
+          <form method="get" action="#stall-details" class="stall-search" role="search">
+            <input type="hidden" name="month" value="{{.Month}}">
+            <button type="submit" aria-label="搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button>
+            <input name="q" type="search" value="{{.Keyword}}" aria-label="搜索档口、负责人或电话" placeholder="搜索档口、负责人或电话">
+          </form>
+          <a href="/admin/stall-costs?month={{.Month}}">档口成本</a>
+          <a href="/admin/stalls">档口设置</a>
+          <button type="button" data-stalls-recalculate-all>全部计算</button>
+        </div>
+      </div>
+      <div class="table-guide">
+        <span>蓝色金额可直接修改</span>
+        <span>米油、抽成和交付仅合计非自营档口，交付合计已扣应收款</span>
+      </div>
+      {{if .Keyword}}<div class="filter-summary">“{{.Keyword}}” 匹配 {{len .Stalls}} 个档口，顶部汇总和导出仍为整月数据。<a href="?month={{.Month}}#stall-details">清除筛选</a></div>{{end}}
+      <div class="table-wrap" tabindex="0" aria-label="档口核算明细">
+        {{template "settlement-table" .}}
+      </div>
+    </section>
+  </main>
+</div>
+<div class="demo-toast" role="status"></div>
+</body>
+</html>
+
+{{define "settlement-results"}}
+  {{template "settlement-overview" .}}
+  {{template "settlement-table" .}}
+{{end}}
+
+{{define "settlement-overview"}}
+<section class="table-card settlement-overview" data-settlement-overview>
+  <div class="section-heading">
+    <h2>当月经营分配明细
+      {{if .Expenses.LedgerPosted}}<span class="posting-state posted">已入账</span>{{else}}<span class="posting-state">未入账</span>{{end}}
+    </h2>
+    <button type="button" class="text-action" data-open-profit-settings>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>分成与抽点设置
+    </button>
+  </div>
+  <div class="key-figures">
+    <div class="profit-figure"><span>本月盈亏</span>
+      <strong class="{{if .Summary.HasMonthlyLoss}}profit-loss-negative{{else}}profit-loss-positive{{end}}">{{if .Summary.HasMonthlyLoss}}−¥{{amount .Summary.MonthlyLoss}}{{else}}¥{{amount .Summary.DistributableBalance}}{{end}}</strong>
+    </div>
+    <div><span>当月总营业额</span><strong>¥{{amount .Summary.TotalTurnover}}</strong></div>
+    <div><span>可分配金额</span><strong>¥{{amount .Summary.CommissionBeforeOperatingExpense}}</strong></div>
+    <div><span>经营支出与康莱德</span><strong>¥{{amount .Summary.OperatingExpense}}</strong></div>
+  </div>
+  <div class="share-row">
+    <span>盈亏分配</span>
+    {{range .Summary.ProfitShares}}
+    <div><b>{{.Name}}</b> <span>{{.Rate}}%</span> <strong>{{if $.Summary.HasMonthlyLoss}}−¥{{amount .LossAmount}}{{else}}¥{{amount .Amount}}{{end}}</strong></div>
+    {{else}}<span>暂无分配</span>{{end}}
+    <button class="text-action" type="button" data-show-breakdown aria-expanded="false" aria-controls="settlement-breakdown">核算明细<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+  </div>
+  <div class="breakdown" id="settlement-breakdown" hidden>
+    <div class="breakdown-columns">
+      <dl>
+        <dt>营业额与成本</dt>
+        <div><dt>学校卡机</dt><dd>¥{{amount .Summary.TotalCardTurnover}}</dd></div>
+        <div><dt>汇来米</dt><dd>¥{{amount .Summary.TotalHuilaimi}}</dd></div>
+        <div><dt>其他档口营业额</dt><dd>¥{{amount .Summary.OtherStallRevenueAfterConrad}}</dd></div>
+        <div><dt>所有档口食材费用</dt><dd>¥{{amount .Summary.TotalCost}}</dd></div>
+      </dl>
+      <dl>
+        <dt>抽成与交付</dt>
+        <div><dt>自营档口实际需交付金额</dt><dd>¥{{amount .Summary.SelfOperatedPayableAmount}}</dd></div>
+        <div><dt>其他档口可抽成</dt><dd>¥{{amount .Summary.OtherStallCommission}}</dd></div>
+        <div><dt>非自营档口米油回加</dt><dd>¥{{amount .Summary.OtherStallRiceOilCost}}</dd></div>
+        {{if .Summary.OtherStallReceivableAmount}}<div><dt>负交付应收款</dt><dd>¥{{amount .Summary.OtherStallReceivableAmount}}</dd></div>{{end}}
+      </dl>
+      <dl>
+        <dt>经营收支</dt>
+        <div><dt>经营支出</dt><dd>¥{{amount .Expenses.TotalAmount}}</dd></div>
+        <div><dt>康莱德抽点（{{.Settings.ConradRate}}%）</dt><dd>¥{{amount .Summary.ConradCommission}}</dd></div>
+        <div><dt>广告费用</dt><dd>¥{{amount .Summary.TotalAdvertisingAmount}}</dd></div>
+        <div><dt>工装费用</dt><dd>¥{{amount .Summary.TotalUniformAmount}}</dd></div>
+      </dl>
+    </div>
+    <p><b>盈亏计算</b>　自营档口实际需交付金额 ＋ 其他档口可抽成 ＋ 非自营米油 ＋ 广告费用 ＋ 工装费用 ＋ 特殊回款</p>
+    <p><b>扣除项目</b>　水费、电费、人员工资、社保、消杀费用、私下采购费用、保险、学校罚款、特殊支出、康莱德抽点和非自营档口优惠券。</p>
+  </div>
+</section>
+{{end}}
+
+{{define "settlement-table"}}
+<table class="settlement-table">
+  <thead><tr>
+    <th scope="col">档口 / 负责人</th>
+    <th scope="col">学校卡机</th><th scope="col">汇来米</th><th scope="col" class="total-col">总营业额</th>
+    <th scope="col">食材费用</th><th scope="col">米油费用</th>
+    <th scope="col">广告费用</th><th scope="col">工装费用</th><th scope="col">优惠券</th>
+    <th scope="col">档口抽成</th><th scope="col" class="payment-col">实际需交付档口金额</th><th scope="col">操作</th>
+  </tr></thead>
+  <tbody>{{range .Stalls}}
       <tr data-stall-row data-id="{{.ID}}" data-name="{{.Name}}" data-stall-no="{{.StallNo}}" data-responsible-name="{{.ResponsibleName}}" data-responsible-mobile="{{.ResponsibleMobile}}" data-monthly-rent="{{.MonthlyRent}}" data-fixed-commission-amount="{{.FixedCommissionAmount}}" data-default-guaranteed-amount="{{.DefaultGuaranteedAmount}}" data-allocation-mode="{{.AllocationMode}}" data-profit-jia-rate="{{.ProfitJiaRate}}" data-profit-yi-rate="{{.ProfitYiRate}}" data-guaranteed-rate="{{.GuaranteedRate}}" data-base-amount-rate="{{.BaseAmountRate}}" data-base-amount-factor="{{.BaseAmountFactor}}" data-total-amount-rate="{{.TotalAmountRate}}" data-remark="{{.Remark}}">
-        <td>{{.Seq}}</td>
-        <td><strong>{{.Name}}</strong><small class="cell-subtitle">{{.StallNo}}{{if .AfterCostCommission}} · 扣食材和米油后全额抽成{{end}}</small></td>
-        <td>{{.ResponsibleName}}<small class="cell-subtitle">{{.ResponsibleMobile}}</small></td>
-        <td class="inline-edit-cell" data-inline-turnover-field="card_amount" role="button" tabindex="0" title="点击修改学校卡机营业额"><strong>¥{{.SchoolCardAmount}}</strong><small>点击修改</small></td>
-        <td class="inline-edit-cell" data-inline-turnover-field="huilaimi_amount" role="button" tabindex="0" title="点击修改汇来米营业额"><strong>¥{{.HuilaimiAmount}}</strong><small>点击修改</small></td>
-        {{if .PairedWithNext}}<td rowspan="2" class="paired-amount-cell"><span>合计 ¥{{.PairedTotalTurnover}}</span></td>{{else if not .PairedWithPrevious}}<td data-monthly-total><strong>¥{{.TotalTurnover}}</strong></td>{{end}}
-        <td>¥{{.IngredientCostAmount}}<small class="cell-subtitle">成本页维护</small></td>
-        <td>¥{{.RiceOilCostAmount}}<small class="cell-subtitle">余额扣减</small></td>
-        <td class="inline-edit-cell" data-inline-extra-cost-field="advertising_amount" data-inline-extra-cost-value="{{.AdvertisingAmount}}" role="button" tabindex="0" title="点击修改广告费用"><strong>¥{{.AdvertisingAmount}}</strong><small>点击修改</small></td>
-        <td class="inline-edit-cell" data-inline-extra-cost-field="uniform_amount" data-inline-extra-cost-value="{{.UniformAmount}}" role="button" tabindex="0" title="点击修改工装费用"><strong>¥{{.UniformAmount}}</strong><small>点击修改</small></td>
-        <td class="inline-edit-cell" data-inline-extra-cost-field="coupon_amount" data-inline-extra-cost-value="{{.CouponAmount}}" role="button" tabindex="0" title="点击修改优惠券"><strong>¥{{.CouponAmount}}</strong><small>点击修改</small></td>
-        {{if .PairedWithNext}}<td rowspan="2" class="paired-amount-cell"><span>合计 ¥{{.PairedTotalRemaining}}</span></td>{{else if not .PairedWithPrevious}}<td data-monthly-commission><strong>¥{{if eq .AllocationMode "profit_share"}}{{.Remaining}}{{else}}{{.OwnCommission}}{{end}}</strong></td>{{end}}
-        {{if .PairedWithNext}}<td rowspan="2" class="paired-amount-cell"><span>合计 ¥{{.PairedTotalRemaining}}</span></td>{{else if not .PairedWithPrevious}}<td data-monthly-payable>¥{{.Remaining}}{{if eq .StallNo "S01"}}<small class="cell-subtitle">学校卡机－档口利润</small>{{end}}</td>{{end}}
-        <td><div class="row-actions"><button type="button" data-stall-edit>编辑当月规则</button><button type="button" data-stall-calculate>单独计算</button><button type="button" data-turnover-edit data-turnover-id="{{.TurnoverID}}" data-stall-id="{{.ID}}" data-stall-name="{{.Name}}" data-month="{{.Month}}" data-card="{{.SchoolCardAmount}}" data-huilaimi="{{.HuilaimiAmount}}" data-cost="{{.CostAmount}}" data-guaranteed="{{.GuaranteedAmount}}" data-manual-own="{{.ManualOwnCommission}}">录入营业额</button></div></td>
-      </tr>
-      {{else}}<tr><td colspan="14" class="empty-cell">暂无档口，请先到“档口设置”新增</td></tr>{{end}}</tbody><tfoot><tr><th>合计</th><td></td><td></td><td></td><td></td><td></td><td>¥{{.Summary.TableTotals.IngredientCostAmount}}</td><td>¥{{.Summary.TableTotals.RiceOilCostAmount}}</td><td>¥{{.Summary.TableTotals.AdvertisingAmount}}</td><td>¥{{.Summary.TableTotals.UniformAmount}}</td><td>¥{{.Summary.TotalCouponAmount}}</td><td>¥{{.Summary.OtherStallCommission}}</td><td>¥{{.Summary.TableTotals.Remaining}}</td><td></td></tr></tfoot></table></div>
-  </section>
-</main></div><div class="demo-toast" role="status"></div></body></html>
+      <th scope="row">
+        <strong><span class="stall-no">{{.StallNo}}</span> {{.Name}}</strong>
+        <small>{{.ResponsibleName}} {{.ResponsibleMobile}}</small>
+        {{if .AfterCostCommission}}<small>扣食材和米油后全额抽成</small>{{end}}
+      </th>
+      <td class="inline-edit-cell" data-inline-turnover-field="card_amount" role="button" tabindex="0" title="修改学校卡机营业额">{{amount .SchoolCardAmount}}</td>
+      <td class="inline-edit-cell" data-inline-turnover-field="huilaimi_amount" role="button" tabindex="0" title="修改汇来米营业额">{{amount .HuilaimiAmount}}</td>
+      {{if .PairedWithNext}}<td rowspan="2" class="total-col paired" title="两档合计">{{amount .PairedTotalTurnover}}</td>{{else if not .PairedWithPrevious}}<td class="total-col">{{amount .TotalTurnover}}</td>{{end}}
+      <td title="在档口成本页维护">{{amount .IngredientCostAmount}}</td>
+      <td title="{{if eq .AllocationMode "profit_share"}}已含在食材成本中{{else}}交付时扣减，月末回加{{end}}">{{amount .RiceOilCostAmount}}</td>
+      <td class="inline-edit-cell" data-inline-extra-cost-field="advertising_amount" data-inline-extra-cost-value="{{.AdvertisingAmount}}" role="button" tabindex="0" title="修改广告费用">{{amount .AdvertisingAmount}}</td>
+      <td class="inline-edit-cell" data-inline-extra-cost-field="uniform_amount" data-inline-extra-cost-value="{{.UniformAmount}}" role="button" tabindex="0" title="修改工装费用">{{amount .UniformAmount}}</td>
+      <td class="inline-edit-cell" data-inline-extra-cost-field="coupon_amount" data-inline-extra-cost-value="{{.CouponAmount}}" role="button" tabindex="0" title="修改优惠券">{{amount .CouponAmount}}</td>
+      {{if .PairedWithNext}}
+        <td rowspan="2" class="paired" title="两档合计">{{amount .PairedTotalRemaining}}</td>
+        <td rowspan="2" class="payment-col paired" title="两档合计">{{amount .PairedTotalRemaining}}</td>
+      {{else if not .PairedWithPrevious}}
+        <td>{{if eq .AllocationMode "profit_share"}}{{amount .Remaining}}{{else}}{{amount .OwnCommission}}{{end}}</td>
+        <td class="payment-col" {{if eq .StallNo "S01"}}title="学校卡机减档口利润，再调整费用及优惠券"{{end}}>{{amount .Remaining}}</td>
+      {{end}}
+      <td><div class="row-actions">
+        <button type="button" data-stall-edit title="编辑当月规则">规则</button>
+        <button type="button" data-stall-calculate title="单独计算">重算</button>
+        <button type="button" title="录入营业额" data-turnover-edit data-turnover-id="{{.TurnoverID}}" data-stall-id="{{.ID}}" data-stall-name="{{.Name}}" data-month="{{.Month}}" data-card="{{.SchoolCardAmount}}" data-huilaimi="{{.HuilaimiAmount}}" data-cost="{{.CostAmount}}" data-guaranteed="{{.GuaranteedAmount}}" data-manual-own="{{if .ManualOwnCommissionSet}}{{.ManualOwnCommission}}{{end}}">录入</button>
+      </div></td>
+    </tr>
+  {{else}}<tr><td colspan="12" class="empty-cell">{{if .Keyword}}没有匹配的档口{{else}}暂无档口，请先到“档口设置”新增{{end}}</td></tr>{{end}}</tbody>
+  <tfoot><tr>
+    <th scope="row">{{if .Keyword}}筛选小计{{else}}合计{{end}}</th>
+    <td></td><td></td><td></td>
+    {{with .Summary.TableTotals}}
+    <td>{{amount .IngredientCostAmount}}</td><td>{{amount .RiceOilCostAmount}}</td>
+    <td>{{amount .AdvertisingAmount}}</td><td>{{amount .UniformAmount}}</td><td>{{amount .CouponAmount}}</td>
+    <td>{{amount .OtherStallCommission}}</td><td>{{amount .Remaining}}</td><td></td>
+    {{end}}
+  </tr></tfoot>
+</table>
+{{end}}

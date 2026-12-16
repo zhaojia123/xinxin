@@ -1,6 +1,7 @@
 (() => {
   const root = document.querySelector("[data-profit-share-settings]");
   if (!root) return;
+  const page = root.closest("[data-stalls-page]");
   const body = root.querySelector("tbody");
   const total = root.querySelector("[data-profit-share-total]");
   const error = root.querySelector("[data-profit-share-error]");
@@ -31,6 +32,7 @@
   root.querySelector("[data-profit-share-reset]")?.addEventListener("click", async () => {
     if (!window.confirm("恢复公共规则后，本月单独设置将被移除。确认继续吗？")) return;
     try {
+      await page?.settlement?.flush();
       const response = await fetch(`/api/admin/profit-share-participants?month=${encodeURIComponent(root.dataset.month)}`, {method: "DELETE"});
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "恢复公共规则失败");
@@ -47,6 +49,7 @@
     const scope = submit.dataset.profitShareScope || "monthly";
     submit.disabled = true;
     try {
+      await page?.settlement?.flush();
       const response = await fetch("/api/admin/profit-share-participants", {method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({month: root.dataset.month, scope, participants})});
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "保存分成比例失败");
